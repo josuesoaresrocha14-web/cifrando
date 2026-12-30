@@ -14,8 +14,9 @@
   // sem internet a gravação ficaria esperando para sempre: avisa logo
   const wr = f => { if (!navigator.onLine) return Promise.reject(new Error('offline')); let t; return Promise.race([f(), new Promise((_, no) => t = setTimeout(() => no(new Error('tempo')), 30000))]).finally(() => clearTimeout(t)); };
   const snap = s => ({ id: s.id, exists: s.exists, data: () => { const d = s.data(); return d && dec(d); } });
+  // áudio enviado pelo grupo leva g: 1; o grupo só apaga os que têm essa marca
   const db = {
-    doc: p => { const r = fs.doc(p); return { get: async () => snap(await r.get()), set: d => wr(() => r.set(enc(d))), delete: () => wr(() => r.delete()) }; },
+    doc: p => { const r = fs.doc(p); return { get: async () => snap(await r.get()), set: d => wr(() => r.set(enc(p.startsWith('audios/') && !editor() ? { ...d, g: 1 } : d))), delete: () => wr(() => r.delete()) }; },
     collection: p => ({ onSnapshot: (ok, no) => fs.collection(p).onSnapshot(s => ok({ docs: s.docs.map(snap), metadata: s.metadata }), no) }),
   };
 
@@ -23,8 +24,8 @@
   box.innerHTML = '<form><svg aria-hidden="true"><use href="#logo"/></svg><h1><small>Louvor</small>Ágape</h1><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><p role="alert"></p><button>Entrar</button></form>';
   document.body.append(foot, box);
   const pass = box.querySelector('input'), msg = box.querySelector('[role=alert]'), btn = box.querySelector('button'), app = document.getElementById('app');
-  const editor = () => auth.currentUser?.email === C.editor;
-  const paint = () => { const u = auth.currentUser; app.inert = !u; box.hidden = !!u; foot.hidden = !u || location.hash.length > 1; foot.innerHTML = u ? `${editor() ? 'Você pode editar' : 'Somente consulta'} · <button>Trocar senha de acesso</button>` : ''; };
+  const editor = C.edita = () => auth.currentUser?.email === C.editor; // o app pergunta aqui o que mostrar; quem trava são as regras do banco
+  const paint = () => { const u = auth.currentUser; app.inert = !u; box.hidden = !!u; foot.hidden = !u || location.hash.length > 1; foot.innerHTML = u ? `${editor() ? 'Entrou como editor' : 'Entrou com a senha do grupo'} · <button>Trocar senha de acesso</button>` : ''; };
   addEventListener('hashchange', () => { paint(); imp(); });
   foot.onclick = async e => { if (e.target.tagName === 'BUTTON') { await auth.signOut(); location.reload(); } };
 

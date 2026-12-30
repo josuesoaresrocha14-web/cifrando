@@ -9,6 +9,9 @@ try { pref = { ...pref, ...JSON.parse(localStorage.getItem('louvor') || '{}') };
 if (pref.dic === true) pref.dic = ''; // antes era só ligado ou desligado
 const keep = () => { try { localStorage.setItem('louvor', JSON.stringify(pref)); } catch {} };
 
+// quem entra com a senha do grupo monta cultos e cria versões; a música original, o banco e a grade são só do editor. A trava de verdade está nas regras do banco
+const boss = () => window.LOUVOR?.edita ? !!window.LOUVOR.edita() : true;
+const ONLY = new Set('new newq formok evt evtok evtdel evtdelok grade grsvc gradd grmod grdel grform grfix gronce grgo grto grundo bankdelok songdel songdelok fix medkey medkeyok meta metaok minlist minadd mindel mindelok lineadd secadd secup secdup secdel apadd aped apedit apok apup apdel apdelok'.split(' '));
 let db = null, songs = [], state = 'load', q = '';
 let mv = null, cop = false, hit = '', draft = null, dv = '', isNew = false, hist = [], form = null, pn = null, busy = null, scrolling = 0, tt = 0;
 // endereço: '' cultos, 'banco', 'm-…' música, 'c-…' culto, 'c-…--m-…' música dentro do culto
@@ -19,9 +22,10 @@ let cults = [], cultsOk = false, bank = false, swap = '', sorting = false, pend 
 const cur = () => draft || songs.find(s => s.id === id());
 const my = s => { const k = (cid() ? cid() + '/' : '') + s.id; return pref.songs[k] || (pref.songs[k] = {}); };
 const inCult = s => cid() ? cult(cid()).items.find(i => i.s === s.id) : null;
-// tom no culto: o fixado para aquele culto; senão, o tom do ministro nesta música
-const kOf = (s, i) => i && (i.k || i.m && s.mt[i.m]);
-const steps = s => { if (draft) return 0; const n = my(s).n, k = kOf(s, inCult(s)); return n ?? (k ? M.dist(s.key, k) : 0); };
+// tom no culto: o que a banda mudou ali (vale para todos, só naquela música e naquele culto); senão, o do ministro. kp = mudança de tom ainda sendo guardada
+let kp = null, kt = 0;
+const kOf = (s, i) => { const p = kp && i && kp.s === s.id && kp.c === cid() ? kp : i; return i && (p.k || i.m && s.mt[i.m]); };
+const steps = s => { if (draft) return 0; const i = inCult(s), n = i ? null : my(s).n, k = kOf(s, i); return n ?? (k ? M.dist(s.key, k) : 0); };
 const capo = s => draft ? 0 : my(s).capo ?? pref.songs[s.id]?.capo ?? 0;
 // popover: o aviso aparece também por cima de uma janela aberta
 const toast = t => { const o = $('#toast'); o.textContent = t; try { o.popover = 'manual'; o.hidePopover(); o.showPopover(); } catch {} clearTimeout(tt); tt = setTimeout(() => $('#toast').textContent = '', 3200); };
@@ -33,8 +37,8 @@ const fold = (l, x) => { const g = (Array.isArray(l.g) ? l.g : []).filter(v => v
 const at0 = (p, o) => o ? { p, o } : { p };
 const cleanL = l => { const x = String(l.x || ''); return { id: l.id, who: vo(l.who), x, ...fold(l, x) }; };
 const cleanS = s => ({ id: s.id, n: s.n, ...(s.m && { m: String(s.m) }), ...(KEY.test(s.k) && { k: s.k }), ...(s.u && { u: 1 }), lines: (s.lines || []).map(cleanL) });
-// vs: versão (arranjo) por ministro, sempre escrita no tom da música: h = linhas excluídas só nela, l = linhas {ev,r} por id, add = partes a mais {b: antes de qual parte, s}, em = data
-const cleanV = (v, xs) => ({ em: String(v.em || ''), ...(Array.isArray(v.h) && v.h.length && { h: v.h.map(String) }), ...(Array.isArray(v.u) && { u: v.u.map(String) }), l: Object.fromEntries(Object.entries(v.l || {}).map(([k, l]) => [k, fold(l, xs.get(k) || '')])), add: (Array.isArray(v.add) ? v.add : []).filter(x => x?.s).map(x => ({ b: String(x.b || ''), s: cleanS(x.s) })) });
+// vs: versão (arranjo) por ministro, sempre escrita no tom da música: h = linhas excluídas só nela, w = {linha: quem canta} só onde difere da música, l = linhas {ev,r} por id, add = partes a mais {b: antes de qual parte, s}, em = data
+const cleanV = (v, xs) => ({ em: String(v.em || ''), ...(Array.isArray(v.h) && v.h.length && { h: v.h.map(String) }), ...(Array.isArray(v.u) && { u: v.u.map(String) }), ...(v.w && typeof v.w === 'object' && (w => Object.keys(w).length && { w })(Object.fromEntries(Object.entries(v.w).filter(([, x]) => VO[x])))), l: Object.fromEntries(Object.entries(v.l || {}).map(([k, l]) => [k, fold(l, xs.get(k) || '')])), add: (Array.isArray(v.add) ? v.add : []).filter(x => x?.s).map(x => ({ b: String(x.b || ''), s: cleanS(x.s) })) });
 const clean = d => ({ id: d.id, title: String(d.title || 'Sem título'), artist: String(d.artist || ''), key: KEY.test(d.key) ? d.key : 'C', orig: KEY.test(d.orig) ? d.orig : '', bpm: String(d.bpm || ''), time: String(d.time || ''), rev: d.rev || '', mt: Object.fromEntries(Object.entries(d.mt || {}).filter(([, k]) => KEY.test(k))),
   ...(typeof d.by === 'string' && d.by && { by: d.by }), vs: Object.fromEntries(Object.entries(d.vs || {}).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [k, cleanV(v, new Map((d.sections || []).flatMap(c => (c.lines || []).map(l => [l.id, String(l.x || '')]))))])),
   sections: (d.sections || []).map(cleanS) });
@@ -47,13 +51,21 @@ const withV = (s, v) => { const o = v === '*' ? adj(s) : v && s.vs?.[v]; if (!o)
   const out = s.sections.map(({ u, ...c }) => ({ ...c, ...((o.u ? o.u.includes(c.id) : u) && { u: 1 }), lines: c.lines.filter(l => !o.h?.includes(l.id)).map(l => o.l[l.id] ? { ...l, ...o.l[l.id] } : l) }));
   for (const { b, s: c } of o.add) if (!out.some(x => x.id === c.id)) { const i = out.findIndex(x => x.id === b); out.splice(i < 0 ? out.length : i, 0, c); }
   return { ...s, ...(o.h && { h: o.h }), sections: out.filter(c => c.lines.length || !o.h) }; };
-// no Voz, a letra é a da música, sem as linhas que a versão excluiu
-const cut = s => { const v = vOf(s), h = (v === '*' ? inCult(s)?.a : v && s.vs[v])?.h; return h ? { ...s, sections: s.sections.map(c => ({ ...c, lines: c.lines.filter(l => !h.includes(l.id)) })).filter(c => c.lines.length) } : s; };
+// no Voz, a letra é a da música, com as vozes da versão e sem as linhas que ela excluiu
+const rawV = (s, v) => (v === '*' ? inCult(s)?.a : v && s.vs?.[v]) || null;
+const voices = (s, w) => w ? { ...s, sections: s.sections.map(c => ({ ...c, lines: c.lines.map(l => w[l.id] ? { ...l, who: w[l.id] } : l) })) } : s;
+const cut = (s, v = vOf(s)) => { const o = rawV(s, v), h = o?.h; s = voices(s, o?.w); return h ? { ...s, sections: s.sections.map(c => ({ ...c, lines: c.lines.filter(l => !h.includes(l.id)) })).filter(c => c.lines.length) } : s; };
+// Editar trechos: o grupo mexe só nas vozes do que está na tela; o editor mexe também na letra, e vê todas as linhas
+const vozOpen = (s, v) => boss() ? voices(s, rawV(s, v)?.w) : cut(s, v);
+const whoDiff = (d, base) => { const was = new Map(base.sections.flatMap(c => c.lines.map(l => [l.id, l.who]))), w = {}; for (const c of d.sections) for (const l of c.lines) if (was.has(l.id) && was.get(l.id) !== l.who) w[l.id] = l.who; return w; };
+const withW = (v, w) => { const { w: _, ...o } = clone(v || { l: {}, add: [] }); return { ...o, em: iso(new Date()), ...(Object.keys(w).length && { w }) }; };
+const noText = s => JSON.stringify(s.sections.map(c => ({ id: c.id, n: c.n, l: c.lines.map(l => [l.id, l.x, l.ev, l.g || []]) })));
 const takeV = (d, base) => { const ids = new Set(base.sections.map(c => c.id)), v = { em: iso(new Date()), ...(d.h?.length && { h: d.h }), u: d.sections.filter(c => c.u).map(c => c.id), l: {}, add: [] };
   d.sections.forEach((c, i) => { if (ids.has(c.id)) c.lines.forEach(l => v.l[l.id] = { ev: l.ev, g: l.g || [] }); else if (c.lines.some(l => l.x.trim() || l.ev.length)) v.add.push({ b: d.sections.slice(i + 1).find(x => ids.has(x.id))?.id || '', s: c }); });
   return clone(v); };
 // a letra mudou na original: as cifras de cada versão acompanham a palavra; linha apagada sai da versão
 const syncV = (d, old) => { const was = new Map((old?.sections || []).flatMap(c => c.lines.map(l => [l.id, l.x]))), now = new Map(d.sections.flatMap(c => c.lines.map(l => [l.id, l.x])));
+  for (const v of Object.values(d.vs || {})) if (v.w) { for (const k in v.w) if (!now.has(k)) delete v.w[k]; if (!Object.keys(v.w).length) delete v.w; }
   for (const v of Object.values(d.vs || {})) if (v.h && !(v.h = v.h.filter(k => now.has(k))).length) delete v.h;
   for (const v of Object.values(d.vs || {})) for (const [k, l] of Object.entries(v.l)) if (!now.has(k)) delete v.l[k]; else if (was.has(k) && was.get(k) !== now.get(k)) { l.ev = M.reanchor(l.ev, was.get(k), now.get(k)); l.g = M.reanchor(l.g || [], was.get(k), now.get(k)); } };
 
@@ -101,7 +113,7 @@ const titleOf = i => songs.find(s => s.id === i.s)?.title || 'Música apagada do
 const home = () => top_() + '<main class="in">' + (state === 'load' || state === 'ok' && !cultsOk ? '<p>Abrindo os cultos…</p>' : state === 'off' ? OFF : (() => {
   const w = week(), now = w.fixed.find(c => !over(c));
   return `<div class="wk"><div class="cards">${w.fixed.map(c => `<button class="${c === now ? 'first' : over(c) ? 'done' : ''}" data-a="cult" data-v="c-${esc(c.id)}"><b>${esc(c.o)}</b><span>${at(c).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}, ${hour(c)}</span></button>`).join('')}</div>
-<div class="small">${w.extra.map(c => `<button data-a="cult" data-v="c-${esc(c.id)}">${esc(c.o)}, ${day(c).slice(0, 5)}</button>`).join('')}<button data-a="evt">+ Culto especial</button><button data-a="grade">Alterar grade</button></div></div>`; })()) + '</main><div class="base" aria-hidden="true"></div>';
+<div class="small">${w.extra.map(c => `<button data-a="cult" data-v="c-${esc(c.id)}">${esc(c.o)}, ${day(c).slice(0, 5)}</button>`).join('')}${boss() ? '<button data-a="evt">+ Culto especial</button><button data-a="grade">Alterar grade</button>' : ''}</div></div>`; })()) + '</main><div class="base" aria-hidden="true"></div>';
 const cultView = c => { const w = swap && songs.find(s => s.id === swap);
   const head = `<div class="bar"><div class="in"><div class="row"><button class="back" data-a="home" aria-label="Voltar para os cultos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><span class="g"></span></div></div></div>`;
   if (state !== 'ok' || !cultsOk) return top_() + `<main class="in">${state === 'off' ? OFF : '<p>Abrindo o culto…</p>'}</main>`;
@@ -110,20 +122,20 @@ const cultView = c => { const w = swap && songs.find(s => s.id === swap);
     const txt = `<span><b>${esc(titleOf(i))}</b><span>${esc(s?.artist)}</span></span>`;
     return sorting ? `<li data-s="${esc(i.s)}"><button class="grip" data-n="${n}" aria-label="Mover ${esc(titleOf(i))}. Arraste, ou use as setas do teclado"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="go"><i>${n + 1}</i>${txt}</div><button class="bin" data-a="out" data-v="${esc(i.s)}" aria-label="Tirar ${esc(titleOf(i))} deste culto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button><button data-a="swap" data-v="${esc(i.s)}">Trocar</button></li>`
       : `<li><button class="go" ${s ? `data-a="enter" data-v="c-${esc(c.id)}--${esc(s.id)}"` : 'disabled'}><i>${n + 1}</i>${txt}</button></li>`; }).join('');
-  return top_() + head + `<main class="in song"><h2>${esc(c.o)}</h2><p class="meta">${/-e-/.test(c.id) ? day(c, true) : at(c).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}, ${hour(c)}</p>${sorting && li ? '<p class="hint">Pressione a música e arraste para a posição que quiser.</p>' : ''}${li ? `<ol class="set${sorting ? ' sorting' : ''}">${li}</ol>` : '<p>Nenhuma música escolhida ainda.</p>'}${/-e-/.test(c.id) ? '<button class="del" data-a="evtdel">Apagar culto especial</button>' : ''}</main><div class="dock"><div class="in ${sorting ? 'col' : 'row'}">${li && !sorting ? '' : `<button class="${li ? '' : 'pri'}" data-a="side" data-v="banco">Adicionar do banco</button>`}${li ? `<button class="pri" data-a="sort">${sorting ? 'Pronto' : 'Organizar'}</button>` : ''}</div></div>`; };
+  return top_() + head + `<main class="in song"><h2>${esc(c.o)}</h2><p class="meta">${/-e-/.test(c.id) ? day(c, true) : at(c).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}, ${hour(c)}</p>${sorting && li ? '<p class="hint">Pressione a música e arraste para a posição que quiser.</p>' : ''}${li ? `<ol class="set${sorting ? ' sorting' : ''}">${li}</ol>` : '<p>Nenhuma música escolhida ainda.</p>'}${/-e-/.test(c.id) && boss() ? '<button class="del" data-a="evtdel">Apagar culto especial</button>' : ''}</main><div class="dock"><div class="in ${sorting ? 'col' : 'row'}">${li && !sorting ? '' : `<button class="${li ? '' : 'pri'}" data-a="side" data-v="banco">Adicionar do banco</button>`}${li ? `<button class="pri" data-a="sort">${sorting ? 'Pronto' : 'Organizar'}</button>` : ''}</div></div>`; };
 const item = s => { const inC = cid(), has = inC && cult(inC).items.some(i => i.s === s.id), u = usesOf(s).filter(over);
   return `<button data-a="${inC ? 'put2' : 'open'}" data-v="${esc(s.id)}" ${has ? 'disabled' : ''}><i>${esc(s.orig || s.key)}</i><span><b>${esc(s.title)}</b><span>${esc(s.artist)}</span>${has || u.length ? `${s.artist ? '<br>' : ''}<span>${has ? 'Já está neste culto' : `Último uso em ${day(u[0])}`}</span>` : ''}</span></button>`; };
 const web = t => { const u = x => encodeURIComponent(x), L = (h, n) => `<a href="${h}" target="_blank" rel="noopener">${n}</a>`;
   return `<div class="row">${L('https://www.google.com/search?q=' + u('cifra ' + t), 'Cifra')}${L('https://www.google.com/search?q=' + u('letra da música ' + t), 'Letra')}${L('https://www.youtube.com/results?search_query=' + u(t), 'Ouvir no YouTube')}</div>`; };
-const outside = () => !q.trim() ? '' : `<section class="web"><h2>Não está no banco?</h2><p>Busque “${esc(q)}” na internet, copie a letra ou a cifra e volte aqui.</p>${web(q)}<button class="pri" data-a="newq">Já copiei, colar no app</button></section>`;
+const outside = () => !q.trim() ? '' : !boss() ? '<p class="hint">Só o editor cadastra músicas novas.</p>' : `<section class="web"><h2>Não está no banco?</h2><p>Busque “${esc(q)}” na internet, copie a letra ou a cifra e volte aqui.</p>${web(q)}<button class="pri" data-a="newq">Já copiei, colar no app</button></section>`;
 const rows = () => {
   const f = songs.filter(s => norm(s.title + ' ' + s.artist + ' ' + s.sections.map(c => c.lines.map(l => l.x).join(' ')).join(' ')).includes(norm(q)));
   if (!f.length) return `<p>Nenhuma música com “${esc(q)}” no banco.</p>` + outside();
   return `<h2>${q ? 'Encontradas no banco' : 'Banco de músicas'}</h2>` + f.map(item).join('') + outside();
 };
 const OFF = '<div class="empty"><h2>Não consegui abrir as músicas</h2><p>Confira a internet e se entrou com a senha do grupo. Depois abra a página de novo.</p></div>';
-const finder = () => !songs.length ? '<div class="empty"><h2>Nenhuma música ainda</h2><p>Cole uma letra, com ou sem cifra, e o app separa as partes para você.</p><button class="pri" data-a="new">Adicionar música</button></div>'
-  : `<div class="row find"><input id="q" type="search" placeholder="Nome ou trecho" aria-label="Buscar música" value="${esc(q)}"><button class="pri" data-a="new">Nova música</button></div><div class="songs">${rows()}</div>`;
+const finder = () => !songs.length && !boss() ? '<div class="empty"><h2>Nenhuma música ainda</h2><p>As músicas aparecem aqui quando o editor cadastrar.</p></div>' : !songs.length ? '<div class="empty"><h2>Nenhuma música ainda</h2><p>Cole uma letra, com ou sem cifra, e o app separa as partes para você.</p><button class="pri" data-a="new">Adicionar música</button></div>'
+  : `<div class="row find"><input id="q" type="search" placeholder="Nome ou trecho" aria-label="Buscar música" value="${esc(q)}">${boss() ? '<button class="pri" data-a="new">Nova música</button>' : ''}</div><div class="songs">${rows()}</div>`;
 const list = () => top_() + '<main class="in">' + (state === 'load' ? '<p>Abrindo as músicas…</p>' : state === 'off' ? OFF : finder()) + '</main>';
 
 const backParts = x => esc(x).replace(/\([^)]*\)/g, m => `<span class="pb${pref.me === 'back' ? ' me' : ''}">${m}</span>`);
@@ -175,19 +187,20 @@ const zCss = () => `--z:${zm};--fs:${pref.fs * zm}px;width:${Math.max(1, zm) * 1
 const asRow = x => [...x.matchAll(/\S+/g)].map(m => { const c = M.bare(m[0]); return c ? { p: m.index, c } : { p: m.index, t: m[0] }; });
 const doubt = l => { if (!draft) return ''; if (!l.x) return isNew && l.ev.some(e => e.c) ? `<button class="plain fx" data-a="tolyric" data-l="${esc(l.id)}">É letra</button>` : ''; if (l.ev.some(e => e.c)) return ''; const t = asRow(l.x), c = t.filter(e => e.c); return c.length > 1 && c.length * 2 >= t.length || c.some(e => !/^(A|E|Em)$/.test(e.c)) ? `<button class="plain fx" data-a="tochord" data-l="${esc(l.id)}">É cifra</button>` : ''; };
 const mix = (s, c, i, prev, btn) => !c.m || c.m === prev?.m ? '' : `<div class="mix"><div><b>${esc(c.m)}</b><small>Tom ${esc(M.move(baseOf(s, c), steps(s)))}</small></div>${btn && i ? `<button class="sm" data-a="medkey" data-s="${esc(c.id)}">Mudar tom daqui</button>` : ''}</div>`;
-const chords = s => `<div class="zb${draft && zm > 1 ? ' zi' : ''}"><div class="sheet ${draft ? 'ed' : ''}" ${draft ? `style="${zCss()}"` : ''}>` + s.sections.map((c, i) => mix(s, c, i, s.sections[i - 1], !draft) + `<section class="sec">${draft && s.sections.length > 1 ? `<div class="sh"><h3>${esc(c.n)}</h3><button class="plain" data-a="copy" data-s="${esc(c.id)}">Copiar cifras de outra parte</button></div>` : `<h3>${esc(c.n)}</h3>`}${draft && c.u && (f => f ? `<button class="plain fx" data-a="relink" data-s="${esc(c.id)}">Voltar a seguir ${f.S.n === c.n ? 'o primeiro' : '“' + esc(f.S.n) + '”'}</button>` : '')(leader(draft, c)) || ''}${c.lines.map(l => chordLine(s, l, baseOf(s, c)) + doubt(l)).join('')}</section>`).join('') + '</div></div>';
+const chords = s => `<div class="zb${draft && zm > 1 ? ' zi' : ''}"><div class="sheet ${draft ? 'ed' : ''}" ${draft ? `style="${zCss()}"` : ''}>` + s.sections.map((c, i) => mix(s, c, i, s.sections[i - 1], !draft && boss()) + `<section class="sec">${draft && s.sections.length > 1 ? `<div class="sh"><h3>${esc(c.n)}</h3><button class="plain" data-a="copy" data-s="${esc(c.id)}">Copiar cifras de outra parte</button></div>` : `<h3>${esc(c.n)}</h3>`}${draft && c.u && (f => f ? `<button class="plain fx" data-a="relink" data-s="${esc(c.id)}">Voltar a seguir ${f.S.n === c.n ? 'o primeiro' : '“' + esc(f.S.n) + '”'}</button>` : '')(leader(draft, c)) || ''}${c.lines.map(l => chordLine(s, l, baseOf(s, c)) + doubt(l)).join('')}</section>`).join('') + '</div></div>';
 
 // Editar letra mostra só letra: linha sem letra e parte só instrumental ficam guardadas, fora da tela. typed2 = linhas mexidas aqui, que não somem se a pessoa apagar o texto
 let typed2 = new Set();
 const mute1 = l => !l.x.trim() && l.ev.length > 0 && !typed2.has(l.id), sung = c => !c.lines.length || c.lines.some(l => !mute1(l));
-const lyricEd = s => s.sections.filter(sung).map((c, i) => `<section class="sec"><div class="row eh"><input id="n-${esc(c.id)}" data-i="sec" data-s="${esc(c.id)}" value="${esc(c.n)}" aria-label="Nome da parte" list="partes"><button data-a="secup" data-s="${esc(c.id)}" ${i ? '' : 'disabled'}>Subir</button><button data-a="secdup" data-s="${esc(c.id)}">Duplicar</button><button class="del" data-a="secdel" data-s="${esc(c.id)}">Apagar</button></div>${c.lines.filter(l => !mute1(l)).map(l => `<div class="el" data-ln="${esc(l.id)}"><button class="${l.who}" data-a="who" data-l="${esc(l.id)}" aria-label="Quem canta: ${VO[l.who]}. Toque para trocar">${SHORT[l.who]}</button><input id="l-${esc(l.id)}" data-i="line" data-l="${esc(l.id)}" value="${esc(l.x)}" aria-label="Linha da letra" autocomplete="off"></div>`).join('')}<div class="row"><button data-a="lineadd" data-s="${esc(c.id)}">Nova linha</button><button data-a="secwho" data-s="${esc(c.id)}">Trocar a voz da parte toda</button></div></section>`).join('')
+const vozEd = s => s.sections.filter(c => c.lines.some(l => l.x.trim())).map(c => `<section class="sec"><h3>${esc(c.n)}</h3>${c.lines.filter(l => l.x.trim()).map(l => `<div class="el" data-ln="${esc(l.id)}"><button class="${l.who}" data-a="who" data-l="${esc(l.id)}" aria-label="Quem canta: ${VO[l.who]}. Toque para trocar">${SHORT[l.who]}</button><span class="lt">${esc(l.x)}</span></div>`).join('')}<div class="row"><button data-a="secwho" data-s="${esc(c.id)}">Trocar a voz da parte toda</button></div></section>`).join('');
+const lyricEd = s => !boss() ? vozEd(s) : s.sections.filter(sung).map((c, i) => `<section class="sec"><div class="row eh"><input id="n-${esc(c.id)}" data-i="sec" data-s="${esc(c.id)}" value="${esc(c.n)}" aria-label="Nome da parte" list="partes"><button data-a="secup" data-s="${esc(c.id)}" ${i ? '' : 'disabled'}>Subir</button><button data-a="secdup" data-s="${esc(c.id)}">Duplicar</button><button class="del" data-a="secdel" data-s="${esc(c.id)}">Apagar</button></div>${c.lines.filter(l => !mute1(l)).map(l => `<div class="el" data-ln="${esc(l.id)}"><button class="${l.who}" data-a="who" data-l="${esc(l.id)}" aria-label="Quem canta: ${VO[l.who]}. Toque para trocar">${SHORT[l.who]}</button><input id="l-${esc(l.id)}" data-i="line" data-l="${esc(l.id)}" value="${esc(l.x)}" aria-label="Linha da letra" autocomplete="off"></div>`).join('')}<div class="row"><button data-a="lineadd" data-s="${esc(c.id)}">Nova linha</button><button data-a="secwho" data-s="${esc(c.id)}">Trocar a voz da parte toda</button></div></section>`).join('')
   + `<button data-a="secadd">Adicionar parte</button><datalist id="partes">${['Verso 1', 'Verso 2', 'Pré-refrão', 'Refrão', 'Ponte', 'Final'].map(o => `<option>${o}</option>`).join('')}</datalist>`;
 
 const nameOf = m => m === '*' ? 'Só neste culto' : mins.find(x => x.id === m)?.n || '';
 // ministro escolhido: no culto, o do culto; no banco, o que a pessoa escolheu no aparelho dela
 const minOf = s => cid() ? inCult(s)?.m : my(s).m;
 const minBar = s => { const i = inCult(s);
-  const vb = pref.tab === 'musicos' && Object.keys(s.vs).length || pref.tab === 'musicos' && i?.a ? `<div class="whob"><small>Versão</small><button class="who1 ver" data-a="ver">${vOf(s) ? esc(nameOf(vOf(s)) || 'Sem nome') : 'Original'}</button></div>` : '';
+  const sg = v => v.w || v.h, vb = (pref.tab === 'musicos' ? Object.keys(s.vs).length || i?.a : [...Object.values(s.vs), i?.a || {}].some(sg)) ? `<div class="whob"><small>Versão</small><button class="who1 ver" data-a="ver">${vOf(s) ? esc(nameOf(vOf(s)) || 'Sem nome') : 'Original'}</button></div>` : '';
   return `<div class="whos"><div class="whob"><small>Escolher ministro</small><button class="who1" data-a="minask">${esc(nameOf(minOf(s))) || 'Selecionar'}</button></div>${vb}${pref.tab === 'musicos' ? `<div class="whob"><small>Cifra</small><div class="sg">${[['', 'Avançado'], ['1', 'Simplificado']].map(([v, t]) => `<button data-a="sim" data-v="${v}" aria-pressed="${!!v === !!pref.sim}">${t}</button>`).join('')}</div></div>` : ''}</div>`; };
 const walk = s => { if (!cid()) return ''; const c = cult(cid()), a = c.items.filter(i => songs.some(x => x.id === i.s)), n = a.findIndex(i => i.s === s.id); if (n < 0) return '';
   const b = (i, t) => `<button class="pri" ${i ? `data-a="open" data-v="c-${esc(c.id)}--${esc(i.s)}" aria-label="${t}: ${esc(titleOf(i))}"` : 'disabled'}>${t}</button>`;
@@ -195,12 +208,12 @@ const walk = s => { if (!cid()) return ''; const c = cult(cid()), a = c.items.fi
 const song = s => {
   const mus = pref.tab === 'musicos', n = steps(s), k = M.move(s.key, n), cp = capo(s), chip_ = !mus && !draft && nameOf(minOf(s));
   const bar = draft
-    ? `<div class="row"><button class="back" data-a="cancel" aria-label="Sair da edição"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><b class="g ttl">${isNew ? 'Música nova' : mus ? dv === '*' ? 'Só neste culto' : dv ? 'Versão de ' + esc(nameOf(dv) || 'outro ministro') : 'Editar cifras' : 'Editar trechos'}</b><button data-a="more">Mais</button></div>`
+    ? `<div class="row"><button class="back" data-a="cancel" aria-label="Sair da edição"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><b class="g ttl">${isNew ? 'Música nova' : mus ? dv === '*' ? 'Só neste culto' : dv ? 'Versão de ' + esc(nameOf(dv) || 'outro ministro') : 'Editar cifras' : 'Editar trechos'}</b>${mus || boss() ? '<button data-a="more">Mais</button>' : ''}</div>`
     : `<div class="row"><button class="back" data-a="home" aria-label="Voltar para a lista"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><span class="g"></span>${chip_ ? `<span class="key tomv" aria-label="Tom ${k}"><small>Tom</small>${k}</span>` : ''}${mus
       ? `<button data-a="tone" data-v="-1" aria-label="Baixar meio tom">−</button><button class="key" data-a="keys" aria-label="Tom ${k}. Escolher outro"><small>Tom</small>${k}</button><button data-a="tone" data-v="1" aria-label="Subir meio tom">+</button><button data-a="capo" data-on="${!!cp}">Capo${cp ? ' ' + cp : ''}</button>`
       : ['min', 'back'].map(v => `<button data-a="me" data-v="${v}" data-on="${pref.me === v}" aria-pressed="${pref.me === v}">${SHORT[v]}</button>`).join('')}<button data-a="fs" aria-label="Mudar tamanho da letra">Aa</button><button data-a="roll" data-on="${!!scrolling}">${scrolling ? 'Parar' : 'Rolar'}</button></div>${sp ? spd() : ''}`;
   const or = s.orig || s.key, info = [s.artist, s.bpm && s.bpm + ' bpm', s.time, 'Tom original ' + or, !mus && !chip_ && k !== or && 'Hoje em ' + k, draft && mus && k !== or && 'Cifras em ' + k, mus && cp && `Capo ${cp}, formas de ${M.move(s.key, n - cp)}`].filter(Boolean).map(esc).join(' · ');
-  const hint = !draft ? '' : `<p class="hint">${mus ? isNew ? 'Se uma linha saiu trocada, toque em “É cifra” ou “É letra”.' : 'Toque para mudar. Segure 1 segundo e arraste para mover; o ponto move a linha toda. Abaixe a cifra entre duas letras para abrir a palavra. Use dois dedos para o zoom.' : 'Toque no nome da voz para trocar entre Ministro, Back e Todos. O que ficar entre parênteses numa linha aparece como back vocal.'}</p>`;
+  const hint = !draft ? '' : `<p class="hint">${mus ? isNew ? 'Se uma linha saiu trocada, toque em “É cifra” ou “É letra”.' : 'Toque para mudar. Segure 1 segundo e arraste para mover; o ponto move a linha toda. Abaixe a cifra entre duas letras para abrir a palavra. Use dois dedos para o zoom.' : 'Toque no nome da voz para trocar entre Ministro, Back e Todos.' + (boss() ? ' O que ficar entre parênteses numa linha aparece como back vocal.' : '')}</p>`;
   return top_() + `<div class="bar"><div class="in">${bar}${draft ? '' : `<button class="fe" data-a="fe" tabindex="-1"><span>${mus ? 'Editar cifras' : 'Editar letra'}</span></button>`}</div></div><main class="in song" style="--fs:${pref.fs}px"><h2>${esc(s.title)}</h2><p class="meta">${info}</p>${draft ? '' : minBar(s)}${hint}${mus ? chords(view(s)) : draft ? lyricEd(s) : lyrics(cut(s))}${draft ? '' : `<div class="row"><button class="sm" id="ed0" data-a="${mus ? 'edit' : 'editask'}">${mus ? 'Editar cifras' : 'Editar letra'}</button>${mus ? `<button class="sm" data-a="dic" data-on="${!!pref.dic}" aria-pressed="${!!pref.dic}">Ver acordes</button><button class="sm" data-a="apoio">Apoio</button>` : ''}${cid() ? '' : '<span class="g"></span><button class="pri" data-a="use">Usar num culto</button>'}</div>`}</main>`
     + (draft ? `<div class="dock">${mus && pn ? panel() : ''}<div class="in row"><button data-a="undo" ${hist.length ? '' : 'disabled'}>Desfazer</button><button class="pri sv" data-a="save">Salvar</button></div></div>` : walk(s));
 };
@@ -222,7 +235,7 @@ const used = () => { let n = 0; for (const s of songs) for (const a of audios(s)
 const apoio = s => { const d = mat(s.id), i = pref.ins, pick = apPick || !INS[i], bar = t => top_() + `<div class="bar"><div class="in row"><button class="back" data-a="home" aria-label="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><b class="g ttl">${t}</b>${pick ? '' : '<button data-a="apins">Trocar instrumento</button>'}</div></div>`;
   if (pick) return bar('Apoio') + `<main class="in song"><h2>${esc(s.title)}</h2><p class="meta">Escolha o instrumento</p><div class="inss">${Object.entries(INS).map(([k, n]) => { const c = d.it.filter(x => x.i === k).length; return `<button data-a="apgo" data-v="${k}" class="${c ? '' : 'nil'}"><b>${n}</b><small>${c ? c + (c > 1 ? ' itens' : ' item') : 'Vazio'}</small></button>`; }).join('')}</div></main>`;
   const G = matGroups(d, i);
-  return bar('Apoio') + `<main class="in song apm"><h2>${INS[i]}</h2><p class="meta">${esc(s.title)}</p>${G.map((g, n) => `<section class="sec"><div class="gh"><h3>${esc(g.n)}</h3>${apEd && n ? `<button class="sm" data-a="apup" data-v="${esc(g.n)}">Subir</button>` : ''}</div>${g.it.map(x => matItem(s, x)).join('')}</section>`).join('') || `<p>Nada para ${INS[i].toLowerCase()} nesta música ainda.</p>`}${apEd ? `<p class="meta">Fotos e áudios do app: ${used()} de 100 MB</p>` : ''}</main><div class="dock"><div class="in row">${G.length ? `<button data-a="aped" data-on="${apEd}">${apEd ? 'Pronto' : 'Editar'}</button>` : ''}<button class="pri" data-a="apadd">Adicionar</button></div></div>`; };
+  return bar('Apoio') + `<main class="in song apm"><h2>${INS[i]}</h2><p class="meta">${esc(s.title)}</p>${G.map((g, n) => `<section class="sec"><div class="gh"><h3>${esc(g.n)}</h3>${apEd && n ? `<button class="sm" data-a="apup" data-v="${esc(g.n)}">Subir</button>` : ''}</div>${g.it.map(x => matItem(s, x)).join('')}</section>`).join('') || `<p>Nada para ${INS[i].toLowerCase()} nesta música ainda.</p>`}${apEd ? `<p class="meta">Fotos e áudios do app: ${used()} de 100 MB</p>` : ''}</main>${!boss() ? '' : `<div class="dock"><div class="in row">${G.length ? `<button data-a="aped" data-on="${apEd}">${apEd ? 'Pronto' : 'Editar'}</button>` : ''}<button class="pri" data-a="apadd">Adicionar</button></div></div>`}`; };
 const photos = () => { for (const im of document.querySelectorAll('img[data-ph]:not([src])')) { const x = mat(id()).it.find(x => x.id === im.dataset.ph); if (x && db) Sound.url(db, x.a).then(u => im.src = u).catch(() => { im.alt = 'Não consegui abrir a foto. Veja a internet.'; }); } };
 const putMat = async (sid, fn) => { const ref = db.doc('materiais/' + sid), d = cleanM(clone((await ref.get()).data() || {})); fn(d); d.ord = d.ord.filter(g => d.it.some(x => x.g === g)); if (d.it.length) await ref.set(d); else await ref.delete(); mats.set(sid, d); render(); };
 const dropMat = async sid => { const ref = db.doc('materiais/' + sid), d = (await ref.get()).data(); if (!d) return; for (const x of d.it || []) if (x.a) await Sound.drop(db, x.a).catch(() => {}); await ref.delete(); mats.delete(sid); };
@@ -412,7 +425,7 @@ const here = () => { const y = $('.bar').getBoundingClientRect().bottom, el = [.
 const float = () => { const f = $('.fe'), e = $('#ed0'); clearTimeout(feT); if (!f || !e) return; const w = $('.walk')?.getBoundingClientRect().top || innerHeight, on = !scrolling && !sp && e.getBoundingClientRect().top > w - 20; f.classList.toggle('on', on); if (on) feT = setTimeout(() => $('.fe')?.classList.remove('on'), 3000); };
 addEventListener('scroll', float, { passive: true });
 document.addEventListener('pointerdown', e => { if (!e.target.closest('dialog')) float(); });
-const begin = s => { zm = 1; dv = pref.tab === 'musicos' ? vOf(s) : ''; s = withV(s, dv); act.mute(); added = new Map(); pn = busy = null; cop = false; snap = null; told = new Set(); draft = clone(s); dh = hash(); hist = []; isNew = false; stop(); render(); scrollTo(0, 0); if (spot) { const el = lineEl(spot.id); if (el) scrollTo(0, el.getBoundingClientRect().top - spot.top); spot = null; } };
+const begin = s => { zm = 1; dv = vOf(s); s = pref.tab === 'musicos' ? withV(s, dv) : vozOpen(s, dv); act.mute(); added = new Map(); pn = busy = null; cop = false; snap = null; told = new Set(); draft = clone(s); dh = hash(); hist = []; isNew = false; stop(); render(); scrollTo(0, 0); if (spot) { const el = lineEl(spot.id); if (el) scrollTo(0, el.getBoundingClientRect().top - spot.top); spot = null; } };
 const stop = () => { cancelAnimationFrame(scrolling); scrolling = 0; lock?.release?.().catch(() => {}); lock = null; };
 let lock = null;
 // velocidade da rolagem, em pontos por segundo, guardada no aparelho; segurar 1 segundo em "Rolar" abre o ajuste
@@ -438,26 +451,32 @@ const putEv = v => { mark(); const { l } = find(pn.l); if (pn.e == null) pn.e = 
 const write = async s => {
   if (!db) { toast('Sem conexão com as músicas salvas. Tente de novo.'); return false; }
   const d = { ...clone(s), rev: M.uid() }; delete d.id;
-  try { await db.doc('songs/' + s.id).set(d); const o = clean({ ...d, id: s.id }), i = songs.findIndex(x => x.id === s.id); i < 0 ? songs.push(o) : songs[i] = o; return true; }
+  try { const ref = db.doc('songs/' + s.id), raw = !boss() && (await ref.get()).data();
+    if (raw) { const old = songs.find(x => x.id === s.id), put = f => { const o = { ...raw[f] }, a = old?.[f] || {}, b = d[f] || {}; for (const k in b) if (JSON.stringify(b[k]) !== JSON.stringify(a[k])) o[k] = b[k]; for (const k in a) if (!(k in b)) delete o[k]; return o; }; const vs = put('vs'), mt = put('mt'), { rev } = d; for (const k in d) delete d[k]; Object.assign(d, clone(raw), { vs, mt, rev }); }
+    await ref.set(d); const o = clean({ ...d, id: s.id }), i = songs.findIndex(x => x.id === s.id); i < 0 ? songs.push(o) : songs[i] = o; return true; }
   catch (e) { toast('Não salvou. Você precisa de permissão para editar, ou a internet caiu.'); return false; }
 };
 const minNow = s => { const m = inCult(s)?.m || (cid() ? '' : my(s).m) || dv; return mins.some(x => x.id === m) ? m : ''; };
 const save = async (force, who) => {
   if (busy) return toast('Espere o áudio terminar');
   const now = songs.find(s => s.id === draft.id);
-  if (!force && !isNew && now && now.rev !== draft.rev) return ask('Outra pessoa salvou esta música', 'Se você salvar agora, a sua versão fica no lugar da dela.', 'saveforce', 'Salvar a minha');
+  if (!force && boss() && !isNew && now && now.rev !== draft.rev) return ask('Outra pessoa salvou esta música', 'Se você salvar agora, a sua versão fica no lugar da dela.', 'saveforce', 'Salvar a minha');
   if (!isNew && !hist.length) return act.cancelok();
-  const to = !isNew && pref.tab === 'musicos' ? minNow(draft) : '', F = `data-f="${force ? 1 : ''}"`, item = inCult(draft);
-  const same = who == null && !isNew && now && JSON.stringify(draft.sections) === JSON.stringify(withV(now, dv).sections); // só mudou nome, tom original, bpm...
-  if (who == null && !same && !isNew && pref.tab === 'musicos') return open_(`<h3>Salvar para quem?</h3><div class="role"><button data-a="saveto" ${F}><b>Criar versão para ministro</b>Escolha um ou mais ministros</button><button data-a="savefor" data-v="" ${F}><b>Alterar para todos</b>Muda a música do banco</button>${item ? `<button data-a="savefor" data-v="*" ${F}><b>Alterar só neste culto</b>Ajuste rápido, some na virada da semana</button>` : ''}</div><button data-a="shut">Voltar</button>`, 'mid');
+  const mus = pref.tab === 'musicos', to = !isNew && mus ? minNow(draft) : '', F = `data-f="${force ? 1 : ''}"`, item = inCult(draft), open0 = !isNew && now && (mus ? withV(now, dv) : vozOpen(now, dv));
+  const same = who == null && !isNew && now && JSON.stringify(draft.sections) === JSON.stringify(open0.sections); // só mudou nome, tom original, bpm...
+  if (same && !boss()) return act.cancelok();
+  const lyr = !mus && !isNew && now && noText(draft) !== noText(open0); // a letra mudou: vale para todos
+  if (who == null && !same && !isNew && !lyr) return open_(`<h3>Salvar para quem?</h3><div class="role"><button data-a="saveto" ${F}><b>Criar versão para ministro</b>Escolha um ou mais ministros</button>${boss() ? `<button data-a="savefor" data-v="" ${F}><b>Alterar para todos</b>Muda a música do banco</button>` : ''}${item ? `<button data-a="savefor" data-v="*" ${F}><b>Alterar só neste culto</b>Ajuste rápido, some na virada da semana</button>` : ''}</div><button data-a="shut">Voltar</button>`, 'mid');
+  if (!who && !same && !boss()) return;
+  if (!mus && !isNew && now && !same) return saveVoz(now, who, lyr);
   const trim = v => { for (const x of [...Object.values(v.l), ...v.add.flatMap(x => x.s.lines)]) x.ev = x.ev.map(e => e.t ? { ...e, t: e.t.trim() } : e); return v; }, META = ['title', 'artist', 'key', 'orig', 'bpm', 'time'];
-  if (who === '*') { const base = now || draft, v = { ...trim(takeV(draft, base)), k: base.key, x: Object.fromEntries(base.sections.flatMap(c => c.lines.map(l => [l.id, l.x]))) }, old = item?.a; let ok = false; shut();
+  if (who === '*') { const base = now || draft, v = { ...trim(takeV(draft, base)), ...(w => w && { w: clone(w) })(rawV(base, dv)?.w), k: base.key, x: Object.fromEntries(base.sections.flatMap(c => c.lines.map(l => [l.id, l.x]))) }, old = item?.a; let ok = false; shut();
     await setCult(cid(), a => { ok = true; return a.map(x => x.s === draft.id ? { ...x, v: '*', a: v } : x); });
     if (!ok || JSON.stringify(inCult(draft)?.a?.l) !== JSON.stringify(v.l)) return; pn = null; cop = false; sweep(new Map([...audios({ vs: old ? { a: old } : {} }), ...added]), new Map()); added = new Map(); draft = null; dv = ''; hist = []; pend = null; toast('Alterado só neste culto'); return render(); }
   const list = who ? [].concat(who) : null;
   shut(); let d = draft; pn = null; cop = false;
-  if (list || same) { d = clone(now); for (const k of META) d[k] = draft[k]; if (list) { const v = trim(takeV(draft, now)); d.vs = { ...d.vs, ...Object.fromEntries(list.map(m => [m, clone(v)])) }; } }
-  else { d = clone(draft); delete d.h; if (now) d.vs = clone(now.vs); if (dv) delete d.vs[dv]; if (to) delete d.vs[to]; syncV(d, now); }
+  if (list || same) { d = clone(now); for (const k of META) d[k] = draft[k]; if (list) { const v = trim(takeV(draft, now)); d.vs = { ...d.vs, ...Object.fromEntries(list.map(m => { const w = (now.vs[m] || rawV(now, dv))?.w; return [m, clone({ ...v, ...(w && { w }) })]; })) }; } }
+  else { d = clone(draft); delete d.h; if (now) { d.vs = clone(now.vs); if (mus) for (const m of [dv, to]) if (d.vs[m]) { const { w } = d.vs[m]; if (w) d.vs[m] = withW(null, w); else delete d.vs[m]; } } syncV(d, now); }
   if (!who && !same) for (const s of d.sections) s.lines = s.lines.map(l => ({ ...l, ev: l.ev.map(e => e.t ? { ...e, t: e.t.trim() } : e) })).filter(l => l.x.trim() || l.ev.length);
   if (!who && !same) d.sections = d.sections.filter(s => s.lines.length);
   if (await write(d)) { sweep(new Map([...audios(now), ...added]), audios(d)); added = new Map(); if (isNew) delete my(d).n; const fresh = isNew, p = pend; draft = null; dv = '';
@@ -467,24 +486,44 @@ const save = async (force, who) => {
     if (fresh && p) { await setCult(p.c, a => placed(a, d.id, p.swap), 'Salva no banco e colocada no culto'); bank = false; swap = ''; go('c-' + p.c + '--' + d.id); render(); if (cult(p.c).items.some(i => i.s === d.id)) minAsk(p.c, d.id); return; } else { if (fresh) go(d.id); toast(list ? `Versão de ${list.map(nameOf).join(' e ')} salva` : 'Salvo para voz e instrumentistas'); }
     render(); } else render();
 };
+// Voz: na versão entra só quem canta; as cifras dela continuam como estavam
+const saveVoz = async (now, who, lyr) => {
+  const w = whoDiff(draft, now), c = cid(), item = inCult(now), list = who && who !== '*' ? [].concat(who) : null, done = t => { draft = null; dv = ''; hist = []; isNew = false; pend = null; pn = null; toast(t); render(); }; shut();
+  if (who === '*') { let ok = false; const a0 = item?.a || { ...clone(rawV(now, dv) || { l: {}, add: [] }), k: now.key, x: Object.fromEntries(now.sections.flatMap(c => c.lines.map(l => [l.id, l.x]))) }, a = withW(a0, w);
+    if (item?.a && dv !== '*') Object.assign(a, clone(rawV(now, dv) || { l: {}, add: [], h: undefined, u: undefined }), { k: now.key, x: Object.fromEntries(now.sections.flatMap(c => c.lines.map(l => [l.id, l.x]))), em: a.em, w });
+    await setCult(c, l => l.map(x => { if (x.s !== now.id) return x; ok = true; return { ...x, v: '*', a: clone(a) }; }));
+    return ok && JSON.stringify(inCult(now)?.a?.w || {}) === JSON.stringify(w) ? done('Alterado só neste culto') : render(); }
+  let d = clone(now);
+  if (list) for (const m of list) d.vs[m] = withW(d.vs[m], w);
+  else { // para todos: a voz que não foi mexida aqui continua a da música, mesmo aberta por uma versão
+    const was = new Map(vozOpen(now, dv).sections.flatMap(c => c.lines.map(l => [l.id, l.who]))), orig = new Map(now.sections.flatMap(c => c.lines.map(l => [l.id, l.who]))), mine = new Set();
+    d = clone(draft); d.vs = clone(now.vs); delete d.h; for (const s of d.sections) for (const l of s.lines) if (orig.has(l.id)) { if (was.get(l.id) === l.who) l.who = orig.get(l.id); else mine.add(l.id); }
+    if (d.vs[dv]?.w) for (const k of mine) delete d.vs[dv].w[k];
+    for (const s of d.sections) s.lines = s.lines.filter(l => l.x.trim() || l.ev.length); d.sections = d.sections.filter(s => s.lines.length); syncV(d, now); }
+  if (!await write(d)) return render(); sweep(audios(now), audios(d));
+  if (list) { if (c && item) { if (item.v === '*' && item.a) await setCult(c, l => l.map(x => x.s === now.id && x.a ? { ...x, a: withW(x.a, w) } : x)); else if (!item.m || list.includes(item.m) && item.v != null) await setCult(c, l => l.map(x => { if (x.s !== now.id) return x; const { v, ...o } = x; return item.m ? o : { ...o, v: list[0] }; })); } else if (!c) { const p = my(now); if (list.includes(p.m)) delete p.v; else if (!p.m) p.v = list[0]; keep(); } }
+  done(list ? `Versão de ${list.map(nameOf).join(' e ')} salva` : 'Salvo para voz e instrumentistas'); };
 const placed = (a, s, old) => a.some(i => i.s === s) ? a : old && a.some(i => i.s === old) ? a.map(i => i.s === old ? { s } : i) : [...a, { s }];
 const setCult = async (c, f, msg) => {
   if (!db) return toast('Sem conexão com as músicas salvas. Tente de novo.');
   try { const ref = db.doc('cultos/' + c), old = (await ref.get()).data(), v = cleanC({ ...(old ? clone(old) : cult(c)), id: c }); v.items = f(v.items);
-    const { id: _, ...d } = v; await ref.set(d); const i = cults.findIndex(x => x.id === c); i < 0 ? cults.push(v) : cults[i] = v; if (msg) toast(msg); }
+    const { id: _, ...n } = v, d = old ? { ...clone(old), items: n.items } : n; await ref.set(d); const i = cults.findIndex(x => x.id === c); i < 0 ? cults.push(v) : cults[i] = v; if (msg) toast(msg); }
   catch { toast('Não salvou. Você precisa de permissão para editar, ou a internet caiu.'); }
   render();
 };
 const byName = (a, b) => a.n.localeCompare(b.n, 'pt');
 const secOf = b => draft.sections.findIndex(s => s.id === b.dataset.s);
 const NEXT = { min: 'back', back: 'all', all: 'min' };
-const setN = (s, n) => { const v = ((n % 12) + 12) % 12; my(s).n = v; keep(); render(); };
+const setN = (s, n) => { const v = ((n % 12) + 12) % 12, i = inCult(s); if (!i) { my(s).n = v; keep(); return render(); }
+  // no culto, o tom é da banda toda: junta os toques seguidos e guarda uma vez
+  const own = i.m && s.mt[i.m] || s.key, p = kp = { s: s.id, c: cid(), k: M.dist(own, M.move(s.key, v)) ? M.move(s.key, v) : '' }; render(); clearTimeout(kt);
+  kt = setTimeout(async () => { await setCult(p.c, a => a.map(x => { if (x.s !== p.s) return x; const { k, ...o } = x; return p.k ? { ...o, k: p.k } : o; })); if (kp === p) { kp = null; render(); } }, 350); };
 
 const moveTo = (sid, to) => setCult(cid(), a => { const i = a.findIndex(x => x.s === sid); if (i >= 0) a.splice(to, 0, ...a.splice(i, 1)); return a; });
 // quem ministra: ctx.c = culto ('' quando é a música aberta no banco), ctx.s = música
 let ctx = null;
 const minAsk = (c, sid) => { ctx = { c, s: sid }; const s = songs.find(x => x.id === sid); if (!s) return; const now = c ? cult(c).items.find(i => i.s === sid)?.m : my(s).m;
-  open_(`<h3>${c ? `Quem vai ministrar “${esc(s.title)}”?` : 'Selecionar ministro'}</h3><div class="old">${mins.map(m => `<button data-a="minpick" data-v="${esc(m.id)}" data-on="${m.id === now}"><b>${esc(m.n)}</b><span ${s.mt[m.id] ? `class="tn" data-tone="${esc(m.id)}"` : ''}>${s.mt[m.id] ? 'Tom ' + esc(s.mt[m.id]) : 'Escolher o tom'}</span></button>`).join('')}</div><p>Para mudar o tom de um ministro, segure 2 segundos em cima do tom.</p>${addMin}<button style="width:100%" data-a="${now ? 'minnone' : 'shut'}">${now ? 'Tirar o ministro' : c ? 'Decidir depois' : 'Voltar'}</button><button class="plain" style="width:100%" data-a="minlist">Editar nomes</button>`); };
+  open_(`<h3>${c ? `Quem vai ministrar “${esc(s.title)}”?` : 'Selecionar ministro'}</h3><div class="old">${mins.map(m => `<button data-a="minpick" data-v="${esc(m.id)}" data-on="${m.id === now}"><b>${esc(m.n)}</b><span ${s.mt[m.id] ? `class="tn" data-tone="${esc(m.id)}"` : ''}>${s.mt[m.id] ? 'Tom ' + esc(s.mt[m.id]) : 'Escolher o tom'}</span></button>`).join('')}</div><p>Para mudar o tom de um ministro, segure 2 segundos em cima do tom.</p>${boss() ? addMin : ''}<button style="width:100%" data-a="${now ? 'minnone' : 'shut'}">${now ? 'Tirar o ministro' : c ? 'Decidir depois' : 'Voltar'}</button>${boss() ? '<button class="plain" style="width:100%" data-a="minlist">Editar nomes</button>' : ''}`); };
 const addMin = '<label>Novo ministro<span class="row"><input id="m-n" class="g" style="width:auto" maxlength="40" autocomplete="off" placeholder="Nome"><button data-a="minadd">Adicionar</button></span></label>';
 const minTone = m => { const s = songs.find(x => x.id === ctx.s); ctx.m = m; open_(`<div class="row nw mtop"><h3 class="g">Tom de ${esc(nameOf(m))} em “${esc(s.title)}”</h3>${s.mt[m] ? `<button class="bin" data-a="mintoff" aria-label="Tirar o tom e deixar em aberto">${BIN}</button>` : ''}</div>${pick(M.keys(s.key), 'minkey', s.mt[m])}<p>Fica salvo na música, para as próximas vezes. O original é ${esc(s.orig || s.key)}.${s.mt[m] ? ' A lixeira deixa o tom em aberto.' : ''}</p><div class="row"><button data-a="shut">Voltar</button>${s.mt[m] ? '' : '<button data-a="minopen">Deixar em aberto</button>'}</div>`); };
 const minList = () => open_(`<h3>Ministros</h3><div class="names">${mins.map(m => `<div class="row"><span class="g">${esc(m.n)}</span><button class="bin" data-a="mindel" data-v="${esc(m.id)}" aria-label="Apagar ${esc(m.n)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></div>`).join('') || '<p>Nenhum nome ainda.</p>'}</div>${addMin}<button style="width:100%" data-a="shut">Pronto</button>`);
@@ -620,9 +659,8 @@ const act = {
   fs: () => { const z = [16, 19, 22, 26, 31]; pref.fs = z[(z.indexOf(pref.fs) + 1) % z.length]; keep(); render(); },
   roll: () => { sp = false; scrolling ? stop() : roll(); render(); },
   tone: b => { const s = cur(); setN(s, steps(s) + +b.dataset.v); },
-  keys: () => { const s = cur(), k = M.move(s.key, steps(s)); open_(`<h3>Escolher o tom</h3>${pick(M.keys(s.key), 'setkey', k)}<p>${cid() ? 'O tom muda só no seu aparelho, até você fixar.' : 'O tom muda só no seu aparelho. Para mudar o de todo mundo, fixe.'}</p>${cid() ? `<button class="pri" style="width:100%;margin-bottom:8px" data-a="keycult">Usar ${k} neste culto, para todos</button>` : ''}<div class="row"><button data-a="setkey" data-v="${s.key}">Voltar ao original</button><button class="pri g" data-a="fix" ${steps(s) ? '' : 'disabled'}>${cid() ? `Fixar ${k} em todos os cultos` : `Fixar ${k} para todos`}</button></div>`); },
+  keys: () => { const s = cur(), k = M.move(s.key, steps(s)); open_(`<h3>Escolher o tom</h3>${pick(M.keys(s.key), 'setkey', k)}<p>${inCult(s) ? 'Muda para a banda toda, só neste culto.' : 'O tom muda só no seu aparelho.' + (boss() ? ' Para mudar o de todo mundo, fixe.' : '')}</p><div class="row"><button data-a="setkey" data-v="${(i => i?.m && s.mt[i.m])(inCult(s)) || s.key}">${(i => i?.m && s.mt[i.m])(inCult(s)) ? 'Voltar ao tom do ministro' : 'Voltar ao original'}</button>${boss() ? `<button class="pri g" data-a="fix" ${steps(s) ? '' : 'disabled'}>${cid() ? `Fixar ${k} em todos os cultos` : `Fixar ${k} para todos`}</button>` : '<button class="g" data-a="shut">Pronto</button>'}</div>`); },
   setkey: b => { const s = cur(); shut(); setN(s, M.dist(s.key, b.dataset.v)); },
-  keycult: async () => { const s = cur(), k = M.move(s.key, steps(s)); shut(); delete my(s).n; keep(); await setCult(cid(), a => a.map(i => i.s === s.id ? { ...i, k } : i), 'Tom deste culto: ' + k); },
   fix: async () => { const s = clone(cur()), k = M.move(s.key, steps(s)); shut(); rekeyAll(s, k); if (await write(s)) { delete my(s).n; keep(); if (inCult(s)?.k || inCult(s)?.m) await setCult(cid(), a => a.map(i => i.s === s.id ? { ...i, k } : i)); toast('Tom de todos agora é ' + k); } render(); },
   capo: () => { const s = cur(), k = steps(s); open_(`<h3>Capotraste</h3><p>O som continua em ${M.move(s.key, k)}. As cifras mudam para as formas que você toca.</p><div class="pick" style="grid-template-columns:repeat(auto-fill,minmax(92px,1fr))">${[0, 1, 2, 3, 4, 5, 6, 7].map(c => `<button style="height:58px" data-a="setcapo" data-v="${c}" data-on="${capo(s) === c}">${c ? 'Casa ' + c : 'Sem capo'}<br>${M.move(s.key, k - c)}</button>`).join('')}</div>`); },
   setcapo: b => { my(cur()).capo = +b.dataset.v; keep(); shut(); render(); },
@@ -636,11 +674,11 @@ const act = {
   saveto: b => open_(`<h3>Versão de qual ministro?</h3><p>Marque um ou mais.</p><div class="old vto">${mins.map(m => `<button data-a="vtog" data-v="${esc(m.id)}" data-on="false" aria-pressed="false"><b>${esc(m.n)}</b><span>${songs.find(s => s.id === draft.id)?.vs[m.id] ? 'Troca a versão atual' : ''}</span></button>`).join('') || '<p>Nenhum ministro cadastrado.</p>'}</div><div class="row"><button data-a="save">Voltar</button><button class="pri g" data-a="saveok" data-f="${b.dataset.f}" disabled>Salvar versão</button></div>`),
   vtog: b => { const on = b.dataset.on !== 'true'; b.dataset.on = on; b.setAttribute('aria-pressed', on); $('[data-a=saveok]').disabled = !$('.vto [data-on=true]'); },
   saveok: b => { const l = [...document.querySelectorAll('.vto [data-on=true]')].map(x => x.dataset.v); if (l.length) save(!!b.dataset.f, l); },
-  ver: () => { const s = cur(), on = vOf(s), adj = inCult(s)?.a, l = [...(adj ? ['*'] : []), ...Object.keys(s.vs)]; open_(`<h3>Versão</h3><div class="old">${[['', 'Original', ''], ...l.map(k => [k, nameOf(k) || 'Sem nome', (k === '*' ? adj : s.vs[k]).em])].map(([k, n, em]) => `<button data-a="verpick" data-v="${esc(k)}" data-on="${k === on}" aria-pressed="${k === on}"><b>${esc(n)}</b>${/^\d{4}-\d\d-\d\d$/.test(em) ? `<span>${em.split('-').reverse().join('/')}</span>` : ''}</button>`).join('')}</div><div class="row"><button data-a="shut">Voltar</button>${on ? `<span class="g"></span><button class="del" data-a="verdel" data-v="${esc(on)}">${on === '*' ? 'Apagar ajuste' : 'Apagar versão de ' + esc(nameOf(on) || 'Sem nome')}</button>` : ''}</div>`); },
+  ver: () => { const s = cur(), on = vOf(s), adj = inCult(s)?.a, l = [...(adj ? ['*'] : []), ...Object.keys(s.vs)]; open_(`<h3>Versão</h3><div class="old">${[['', 'Original', ''], ...l.map(k => [k, nameOf(k) || 'Sem nome', (k === '*' ? adj : s.vs[k]).em])].map(([k, n, em]) => `<button data-a="verpick" data-v="${esc(k)}" data-on="${k === on}" aria-pressed="${k === on}"><b>${esc(n)}</b>${/^\d{4}-\d\d-\d\d$/.test(em) ? `<span>${em.split('-').reverse().join('/')}</span>` : ''}</button>`).join('')}</div><div class="row"><button data-a="shut">Voltar</button>${on && (on === '*' || boss()) ? `<span class="g"></span><button class="del" data-a="verdel" data-v="${esc(on)}">${on === '*' ? 'Apagar ajuste' : 'Apagar versão de ' + esc(nameOf(on) || 'Sem nome')}</button>` : ''}</div>`); },
   verpick: async b => { const s = cur(), v = b.dataset.v; shut(); act.mute(); if (!cid()) { my(s).v = v; keep(); return render(); } await setCult(cid(), a => a.map(i => i.s === s.id ? { ...i, v } : i), v === '*' ? 'Ajuste deste culto' : v ? 'Versão de ' + nameOf(v) : 'Versão original'); },
   verdel: b => ask(b.dataset.v === '*' ? 'Apagar o ajuste deste culto?' : `Apagar a versão de ${esc(nameOf(b.dataset.v) || 'Sem nome')}?`, 'A música original e as outras versões continuam.', 'verdelok', 'Apagar', `data-v="${esc(b.dataset.v)}"`),
   verdelok: async b => { if (b.dataset.v === '*') { const s = cur(), old = inCult(s)?.a; shut(); act.mute(); await setCult(cid(), a => a.map(x => { if (x.s !== s.id) return x; const { v, a: _, ...o } = x; return o; }), 'Ajuste apagado'); return sweep(audios({ vs: old ? { a: old } : {} }), new Map()); }
-    const o = cur(), s = clone(o); delete s.vs[b.dataset.v]; shut(); act.mute(); if (await write(s)) { sweep(audios(o), audios(s)); toast('Versão apagada'); } render(); },
+    if (!boss()) return shut(); const o = cur(), s = clone(o); delete s.vs[b.dataset.v]; shut(); act.mute(); if (await write(s)) { sweep(audios(o), audios(s)); toast('Versão apagada'); } render(); },
   relink: b => { const T = draft.sections.find(c => c.id === b.dataset.s), f = T && leader(draft, T); if (!f) return; mark(); delete T.u; for (const [i, r] of f.out) copyRun(f.S.lines[i], r, T); snap = null; render(); toast('Igual a “' + f.S.n + '” de novo'); },
   undo: () => { snap = null; const h = JSON.parse(hist.pop()); draft = h.d || h; typed = ''; if (pn) { pn = h.pn || { ...pn, e: null, t: null }; show(); } else render(); },
   who: b => { mark(); const { l } = find(b.dataset.l); l.who = NEXT[l.who]; render(); },
@@ -670,7 +708,7 @@ const act = {
   linedel: () => { if (busy) return toast('Espere o áudio terminar'); const { s, i, l } = find(pn.l); if (draft.sections.length < 2 && s.lines.length < 2) return toast('A música precisa ter pelo menos uma linha');
     mark(); s.lines.splice(i, 1); (draft.h ||= []).push(l.id); if (!s.lines.length) draft.sections.splice(draft.sections.indexOf(s), 1); pn = null; render(); toast('Linha excluída. Toque em Desfazer para voltar.'); },
   audel: () => { mark(); const { l } = find(pn.l), e = l.ev[pn.t], { a: _, ...r } = e.r; if (r.x) l.ev[pn.t] = { ...e, r }; else drop(pn.t); render(); },
-  more: () => open_(`<h3>Mais opções</h3><div class="old"><button data-a="meta"><b>Dados da música</b><small>Nome, artista, tom, andamento</small></button>${pref.tab === 'musicos' ? '<button data-a="intro"><b>Adicionar introdução ou solo</b><small>Uma parte só com cifras, riff ou áudio</small></button>' : ''}</div><button data-a="shut">Voltar</button>`),
+  more: () => open_(`<h3>Mais opções</h3><div class="old">${boss() ? '<button data-a="meta"><b>Dados da música</b><small>Nome, artista, tom, andamento</small></button>' : ''}${pref.tab === 'musicos' ? '<button data-a="intro"><b>Adicionar introdução ou solo</b><small>Uma parte só com cifras, riff ou áudio</small></button>' : ''}</div><button data-a="shut">Voltar</button>`),
   // ver acordes: ao ligar, pergunta o instrumento; o painel mostra só ele
   dic: () => { if (!pref.dic) return open_('<h3>Ver acordes em qual?</h3><div class="row two2"><button data-a="dicok" data-v="teclado">Teclado</button><button data-a="dicok" data-v="violao">Violão</button></div>', 'mid'); pref.dic = ''; keep(); render(); toast('Desenho dos acordes desligado'); },
   dicok: b => { pref.dic = b.dataset.v; keep(); shut(); render(); toast('Toque em um acorde para ver o desenho'); },
@@ -711,7 +749,7 @@ const act = {
     songs = songs.filter(x => x.id !== s.id); sweep(audios(s), new Map()); dropMat(s.id).catch(() => {}); shut(); render(); for (const c of nowIn(s.id)) await setCult(c.id, l => l.filter(i => i.s !== s.id)); toast(`“${s.title}” foi apagada`); },
   songdelok: async () => { try { await db.doc('songs/' + draft.id).delete(); dropMat(draft.id).catch(() => {}); songs = songs.filter(s => s.id !== draft.id); sweep(new Map([...audios(draft), ...added]), new Map()); shut(); draft = null; hist = []; go('banco'); render(); } catch { shut(); toast('Não consegui apagar.'); } },
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) act[b.dataset.a]?.(b); });
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || b.disabled) return; if (ONLY.has(b.dataset.a) && !boss()) return toast('Só o editor pode fazer isso'); act[b.dataset.a]?.(b); });
 
 let typed = '';
 document.addEventListener('focusin', e => { if (e.target.dataset?.i) typed = ''; });
@@ -822,7 +860,7 @@ const nowIn = sid => { const w = week(); return [...w.fixed, ...w.extra].filter(
 const bankDel = sid => { const s = songs.find(x => x.id === sid); if (!s || cid()) return; const l = nowIn(sid).map(c => c.o); ask(`Excluir “${esc(s.title)}”?`, `${l.length ? `Ela está em ${esc(l.join(' e '))} desta semana e sai de lá também. ` : ''}Apaga para todos, com as versões, os áudios e o Apoio. Não dá para desfazer.`, 'bankdelok', 'Excluir', `data-v="${esc(sid)}"`); };
 let bk = null;
 const bkOff = () => { if (!bk) return; clearTimeout(bk.time); document.querySelectorAll('.hold.four').forEach(x => x.classList.remove('hold', 'four')); if (performance.now() - bk.t > TAP) eat = true; bk = null; };
-document.addEventListener('pointerdown', e => { const b = e.target.closest('.songs [data-a=open]'); bkOff(); if (!b || e.button) return; b.classList.add('hold', 'four'); bk = { x: e.clientX, y: e.clientY, t: performance.now(), time: setTimeout(() => { navigator.vibrate?.(12); bankDel(b.dataset.v); }, 4000) }; });
+document.addEventListener('pointerdown', e => { const b = e.target.closest('.songs [data-a=open]'); bkOff(); if (!b || e.button || !boss()) return; b.classList.add('hold', 'four'); bk = { x: e.clientX, y: e.clientY, t: performance.now(), time: setTimeout(() => { navigator.vibrate?.(12); bankDel(b.dataset.v); }, 4000) }; });
 document.addEventListener('pointermove', e => { if (bk && Math.hypot(e.clientX - bk.x, e.clientY - bk.y) > 12) bkOff(); });
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, bkOff);
 document.addEventListener('contextmenu', e => { if (e.target.closest('.songs')) e.preventDefault(); });
@@ -876,7 +914,7 @@ document.addEventListener('paste', e => {
 // a tela inicial acompanha o relógio: destaca o próximo culto e vira a semana sozinha
 // ajuste "só neste culto" de semanas passadas: sai do banco, com os áudios que eram só dele
 let tidied = false;
-const tidyOld = async () => { if (tidied || !db || !cultsOk || !songs.length) return; tidied = true; const m = today(); m.setDate(m.getDate() - (m.getDay() + 6) % 7); const mon = iso(m);
+const tidyOld = async () => { if (tidied || !boss() || !db || !cultsOk || !songs.length) return; tidied = true; const m = today(); m.setDate(m.getDate() - (m.getDay() + 6) % 7); const mon = iso(m);
   for (const c of cults.filter(c => c.d < mon && c.items.some(i => i.a))) try { const { id: _, ...d } = clone(c), gone = c.items.filter(i => i.a).map(i => i.a); d.items = d.items.map(({ a: _, v, ...i }) => ({ ...i, ...(v != null && v !== '*' && { v }) })); await db.doc('cultos/' + c.id).set(d); c.items = d.items; gone.forEach(g => sweep(audios({ vs: { a: g } }), new Map())); } catch { return; } };
 const weekSig = () => { const w = week(); return w.fixed.map(c => c.id + over(c)).join(); };
 let seen = weekSig();
