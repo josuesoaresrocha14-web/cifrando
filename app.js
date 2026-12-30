@@ -1,0 +1,914 @@
+{
+const M = Music, $ = s => document.querySelector(s), app = $('#app'), dlg = $('#dlg');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const clone = o => JSON.parse(JSON.stringify(o));
+const VO = { min: 'Ministro', back: 'Back vocal', all: 'Todos' }, SHORT = { min: 'Ministro', back: 'Back', all: 'Todos' };
+const vo = w => VO[w] ? w : 'all';
+let pref = { tab: 'cantores', fs: 19, me: '', songs: {} };
+try { pref = { ...pref, ...JSON.parse(localStorage.getItem('louvor') || '{}') }; } catch {}
+if (pref.dic === true) pref.dic = ''; // antes era só ligado ou desligado
+const keep = () => { try { localStorage.setItem('louvor', JSON.stringify(pref)); } catch {} };
+
+let db = null, songs = [], state = 'load', q = '';
+let mv = null, cop = false, hit = '', draft = null, dv = '', isNew = false, hist = [], form = null, pn = null, busy = null, scrolling = 0, tt = 0;
+// endereço: '' cultos, 'banco', 'm-…' música, 'c-…' culto, 'c-…--m-…' música dentro do culto
+const hash = () => location.hash.slice(1);
+const id = () => /(?:^|--)(m-[\w-]+)(?:\/apoio)?$/.exec(hash())?.[1] || '';
+const cid = () => hash().startsWith('c-') ? hash().slice(2).split('--')[0] : '';
+let cults = [], cultsOk = false, bank = false, swap = '', sorting = false, pend = null, dh = '', mins = [], drag = null;
+const cur = () => draft || songs.find(s => s.id === id());
+const my = s => { const k = (cid() ? cid() + '/' : '') + s.id; return pref.songs[k] || (pref.songs[k] = {}); };
+const inCult = s => cid() ? cult(cid()).items.find(i => i.s === s.id) : null;
+// tom no culto: o fixado para aquele culto; senão, o tom do ministro nesta música
+const kOf = (s, i) => i && (i.k || i.m && s.mt[i.m]);
+const steps = s => { if (draft) return 0; const n = my(s).n, k = kOf(s, inCult(s)); return n ?? (k ? M.dist(s.key, k) : 0); };
+const capo = s => draft ? 0 : my(s).capo ?? pref.songs[s.id]?.capo ?? 0;
+// popover: o aviso aparece também por cima de uma janela aberta
+const toast = t => { const o = $('#toast'); o.textContent = t; try { o.popover = 'manual'; o.hidePopover(); o.showPopover(); } catch {} clearTimeout(tt); tt = setTimeout(() => $('#toast').textContent = '', 3200); };
+const mark = () => { hist.push(JSON.stringify({ d: draft, pn })); if (hist.length > 60) hist.shift(); };
+const find = lid => { for (const s of draft.sections) { const i = s.lines.findIndex(l => l.id === lid); if (i >= 0) return { s, i, l: s.lines[i] }; } };
+const KEY = /^[A-G][#b]?m?$/;
+// riff é um item da linha, como acorde e recado: {p, o?, r:{i,k,x,key,a}}; o formato antigo (um l.r por linha) vira um item
+const fold = (l, x) => { const g = (Array.isArray(l.g) ? l.g : []).filter(v => v?.n > 0).map(v => ({ p: +v.p || 0, n: Math.min(40, +v.n) })); const ev = [...(l.ev || [])]; if (l.r) { const { p, o, ...r } = l.r; ev.push({ ...at0(p ?? Math.max(0, x.search(/\S|$/)), o), r }); } return { ev, g }; };
+const at0 = (p, o) => o ? { p, o } : { p };
+const cleanL = l => { const x = String(l.x || ''); return { id: l.id, who: vo(l.who), x, ...fold(l, x) }; };
+const cleanS = s => ({ id: s.id, n: s.n, ...(s.m && { m: String(s.m) }), ...(KEY.test(s.k) && { k: s.k }), ...(s.u && { u: 1 }), lines: (s.lines || []).map(cleanL) });
+// vs: versão (arranjo) por ministro, sempre escrita no tom da música: h = linhas excluídas só nela, l = linhas {ev,r} por id, add = partes a mais {b: antes de qual parte, s}, em = data
+const cleanV = (v, xs) => ({ em: String(v.em || ''), ...(Array.isArray(v.h) && v.h.length && { h: v.h.map(String) }), ...(Array.isArray(v.u) && { u: v.u.map(String) }), l: Object.fromEntries(Object.entries(v.l || {}).map(([k, l]) => [k, fold(l, xs.get(k) || '')])), add: (Array.isArray(v.add) ? v.add : []).filter(x => x?.s).map(x => ({ b: String(x.b || ''), s: cleanS(x.s) })) });
+const clean = d => ({ id: d.id, title: String(d.title || 'Sem título'), artist: String(d.artist || ''), key: KEY.test(d.key) ? d.key : 'C', orig: KEY.test(d.orig) ? d.orig : '', bpm: String(d.bpm || ''), time: String(d.time || ''), rev: d.rev || '', mt: Object.fromEntries(Object.entries(d.mt || {}).filter(([, k]) => KEY.test(k))),
+  ...(typeof d.by === 'string' && d.by && { by: d.by }), vs: Object.fromEntries(Object.entries(d.vs || {}).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [k, cleanV(v, new Map((d.sections || []).flatMap(c => (c.lines || []).map(l => [l.id, String(l.x || '')]))))])),
+  sections: (d.sections || []).map(cleanS) });
+// ---------- versões ----------
+const adj = s => { const o = inCult(s)?.a; if (!o) return null; const v = clone(o), n = M.dist(o.k || s.key, s.key);
+  for (const c of s.sections) for (const l of c.lines) { const w = v.l[l.id], x = o.x[l.id]; if (w && x != null && x !== l.x) { w.ev = M.reanchor(w.ev, x, l.x); w.g = M.reanchor(w.g || [], x, l.x); } }
+  if (n) for (const c of [...s.sections.map(c => ({ k: c.k, lines: c.lines.map(l => v.l[l.id]).filter(Boolean) })), ...v.add.map(x => x.s)]) { const t = c.k || s.key; M.rekey({ key: M.move(t, 12 - n), sections: [c] }, t); }
+  return v; };
+const withV = (s, v) => { const o = v === '*' ? adj(s) : v && s.vs?.[v]; if (!o) return s;
+  const out = s.sections.map(({ u, ...c }) => ({ ...c, ...((o.u ? o.u.includes(c.id) : u) && { u: 1 }), lines: c.lines.filter(l => !o.h?.includes(l.id)).map(l => o.l[l.id] ? { ...l, ...o.l[l.id] } : l) }));
+  for (const { b, s: c } of o.add) if (!out.some(x => x.id === c.id)) { const i = out.findIndex(x => x.id === b); out.splice(i < 0 ? out.length : i, 0, c); }
+  return { ...s, ...(o.h && { h: o.h }), sections: out.filter(c => c.lines.length || !o.h) }; };
+// no Voz, a letra é a da música, sem as linhas que a versão excluiu
+const cut = s => { const v = vOf(s), h = (v === '*' ? inCult(s)?.a : v && s.vs[v])?.h; return h ? { ...s, sections: s.sections.map(c => ({ ...c, lines: c.lines.filter(l => !h.includes(l.id)) })).filter(c => c.lines.length) } : s; };
+const takeV = (d, base) => { const ids = new Set(base.sections.map(c => c.id)), v = { em: iso(new Date()), ...(d.h?.length && { h: d.h }), u: d.sections.filter(c => c.u).map(c => c.id), l: {}, add: [] };
+  d.sections.forEach((c, i) => { if (ids.has(c.id)) c.lines.forEach(l => v.l[l.id] = { ev: l.ev, g: l.g || [] }); else if (c.lines.some(l => l.x.trim() || l.ev.length)) v.add.push({ b: d.sections.slice(i + 1).find(x => ids.has(x.id))?.id || '', s: c }); });
+  return clone(v); };
+// a letra mudou na original: as cifras de cada versão acompanham a palavra; linha apagada sai da versão
+const syncV = (d, old) => { const was = new Map((old?.sections || []).flatMap(c => c.lines.map(l => [l.id, l.x]))), now = new Map(d.sections.flatMap(c => c.lines.map(l => [l.id, l.x])));
+  for (const v of Object.values(d.vs || {})) if (v.h && !(v.h = v.h.filter(k => now.has(k))).length) delete v.h;
+  for (const v of Object.values(d.vs || {})) for (const [k, l] of Object.entries(v.l)) if (!now.has(k)) delete v.l[k]; else if (was.has(k) && was.get(k) !== now.get(k)) { l.ev = M.reanchor(l.ev, was.get(k), now.get(k)); l.g = M.reanchor(l.g || [], was.get(k), now.get(k)); } };
+
+const vOf = s => { const i = inCult(s), v = i ? i.v ?? i.m : my(s).v ?? my(s).m; return v === '*' ? i?.a ? v : i?.m && s.vs[i.m] ? i.m : '' : v && s.vs[v] ? v : ''; };
+const view = s => draft ? s : withV(s, vOf(s));
+// as linhas das versões de uma parte, para mudar de tom junto com a original
+const twin = (s, c) => ({ lines: Object.values(s.vs || {}).flatMap(v => c.lines.map(l => v.l[l.id]).filter(Boolean)) });
+
+// ---------- telas ----------
+const seg = (o, on, a) => `<div class="seg2">${o.map(([k, t]) => `<button data-a="${a}" data-v="${k}" aria-pressed="${on === k}">${t}</button>`).join('')}</div>`;
+const top_ = () => { const small = cur() || form || cid();
+  const tabs = onAp() || form || cid() && cur() && !draft || draft && !isNew ? '' : cur() ? seg([['cantores', 'Voz'], ['musicos', 'Instrumentista']], pref.tab, 'tab')
+    : cid() ? seg([['lista', 'Músicas'], ['banco', 'Banco']], bank ? 'banco' : 'lista', 'side') : seg([['', 'Cultos'], ['banco', 'Banco']], hash() === 'banco' ? 'banco' : '', 'nav');
+  return `<header class="${small ? 'mini' : ''}"><div class="in"><div class="brand"><span class="av"><svg aria-hidden="true"><use href="#logo"/></svg></span><h1><small>Louvor</small> Ágape</h1></div>${tabs}</div></header>`; };
+
+const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+// ---------- cultos ----------
+// grade de partida; as mudanças feitas no app ficam em cultos/grade: v = grades por data de início (segunda-feira), off = cultos cancelados uma vez. w: dia da semana (0 = domingo)
+const FIXED = [{ k: 'ter', w: 2, h: '20:00' }, { k: 'qui', w: 4, h: '20:00' }, { k: 'dom-m', w: 0, h: '09:00' }, { k: 'dom-n', w: 0, h: '19:30' }];
+const DAYS = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'], ISO = /^\d{4}-\d\d-\d\d$/;
+let grade = { v: [], off: {} };
+const iso = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+const at = c => { const [y, m, d] = c.d.split('-').map(Number), [h, i] = c.h.split(':').map(Number); return new Date(y, m - 1, d, h || 0, i || 0); };
+const day = (c, long) => at(c).toLocaleDateString('pt-BR', long ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: '2-digit', month: '2-digit', year: 'numeric' });
+const hour = c => c.h.replace(':00', 'h').replace(/^0/, '').replace(':', 'h');
+const over = c => +at(c) + 3 * 36e5 < Date.now();
+const noon = d => { const [y, m, n] = d.split('-').map(Number); return new Date(y, m - 1, n, 12); };
+const plus = (d, n) => { const x = noon(d); x.setDate(x.getDate() + n); return iso(x); };
+const monOf = d => plus(d, -((noon(d).getDay() + 6) % 7));
+const cleanG = g => ({ v: (Array.isArray(g?.v) ? g.v : []).filter(x => ISO.test(x?.from) && Array.isArray(x.l)).map(x => ({ from: x.from, l: x.l.filter(f => f && typeof f.k === 'string' && DAYS[f.w] && /^\d\d:\d\d$/.test(f.h)).map(f => ({ k: f.k, w: +f.w, h: f.h })) })).sort((a, b) => a.from < b.from ? -1 : 1), off: { ...g?.off } });
+const gridOn = (d, g = grade) => { const m = monOf(d); return g.v.filter(x => x.from <= m).at(-1)?.l || FIXED; };
+// o nome sai do dia; domingo, ou dia com mais de um culto, leva também o período
+const svc = (d, h, l = gridOn(d)) => { const w = noon(d).getDay(); return DAYS[w] + (!w || l.filter(f => f.w === w).length > 1 ? h < '12' ? ' manhã' : h < '18' ? ' tarde' : ' noite' : ''); };
+const live = c => /-e-/.test(c.id) || !grade.off[c.id] && gridOn(c.id.slice(0, 10)).some(f => f.k === c.id.slice(11));
+const cleanC = d => ({ id: d.id, d: /^\d{4}-\d\d-\d\d$/.test(d.d) ? d.d : '2000-01-01', h: /^\d\d:\d\d$/.test(d.h) ? d.h : '00:00', o: /-e-/.test(d.id) || !ISO.test(d.d) ? String(d.o || 'Culto') : svc(d.d, String(d.h)), items: (Array.isArray(d.items) ? d.items : []).filter(i => i && typeof i.s === 'string').map(i => ({ s: i.s, ...(/^[A-G][#b]?m?$/.test(i.k) && { k: i.k }), ...(typeof i.m === 'string' && i.m && { m: i.m }), ...(typeof i.v === 'string' && { v: i.v }), ...(i.a && typeof i.a === 'object' && { a: { ...cleanV(i.a, new Map()), k: KEY.test(i.a.k) ? i.a.k : '', x: { ...i.a.x } } }) })) });
+const cult = c => cults.find(x => x.id === c) || (() => { const m = /^(\d{4}-\d\d-\d\d)-(.+)$/.exec(c) || [], f = m[1] && [gridOn(m[1]), ...grade.v.map(x => x.l), FIXED].flat().find(x => x.k === m[2]); return cleanC({ id: c, d: m[1], h: f?.h || '00:00' }); })();
+// só a semana atual, de segunda a domingo; vira na segunda-feira às 00:30
+const today = () => new Date(Date.now() - 30 * 6e4);
+const week = () => { const m = today(); m.setHours(12, 0, 0, 0); m.setDate(m.getDate() - (m.getDay() + 6) % 7);
+  const on = i => { const d = new Date(m); d.setDate(d.getDate() + i); return d; }, a = iso(m), z = iso(on(6));
+  return { a: on(0), z: on(6), fixed: gridOn(a).map(f => iso(on((f.w + 6) % 7)) + '-' + f.k).filter(c => !grade.off[c]).map(cult).sort((x, y) => at(x) - at(y)), extra: cults.filter(c => /-e-/.test(c.id) && c.d >= a && c.d <= z).sort((x, y) => at(x) - at(y)) }; };
+const span = w => { const f = (d, o) => d.toLocaleDateString('pt-BR', o), L = { day: 'numeric', month: 'long' }; return (w.a.getMonth() === w.z.getMonth() ? w.a.getDate() : f(w.a, L)) + ' a ' + f(w.z, L); };
+const usesOf = s => cults.filter(c => c.items.some(i => i.s === s.id) && live(c)).sort((a, b) => at(b) - at(a));
+const titleOf = i => songs.find(s => s.id === i.s)?.title || 'Música apagada do banco';
+const home = () => top_() + '<main class="in">' + (state === 'load' || state === 'ok' && !cultsOk ? '<p>Abrindo os cultos…</p>' : state === 'off' ? OFF : (() => {
+  const w = week(), now = w.fixed.find(c => !over(c));
+  return `<div class="wk"><div class="cards">${w.fixed.map(c => `<button class="${c === now ? 'first' : over(c) ? 'done' : ''}" data-a="cult" data-v="c-${esc(c.id)}"><b>${esc(c.o)}</b><span>${at(c).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}, ${hour(c)}</span></button>`).join('')}</div>
+<div class="small">${w.extra.map(c => `<button data-a="cult" data-v="c-${esc(c.id)}">${esc(c.o)}, ${day(c).slice(0, 5)}</button>`).join('')}<button data-a="evt">+ Culto especial</button><button data-a="grade">Alterar grade</button></div></div>`; })()) + '</main><div class="base" aria-hidden="true"></div>';
+const cultView = c => { const w = swap && songs.find(s => s.id === swap);
+  const head = `<div class="bar"><div class="in"><div class="row"><button class="back" data-a="home" aria-label="Voltar para os cultos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><span class="g"></span></div></div></div>`;
+  if (state !== 'ok' || !cultsOk) return top_() + `<main class="in">${state === 'off' ? OFF : '<p>Abrindo o culto…</p>'}</main>`;
+  if (bank) return top_() + head + `<main class="in"><p class="hint" style="margin-top:16px">${w ? `Trocando “${esc(w.title)}”. Toque na música que entra no lugar.` : `Toque numa música para colocar em: ${esc(c.o)}.`}</p>${w ? '<button data-a="noswap">Cancelar a troca</button>' : ''}${finder()}</main>`;
+  const li = c.items.map((i, n) => { const s = songs.find(x => x.id === i.s);
+    const txt = `<span><b>${esc(titleOf(i))}</b><span>${esc(s?.artist)}</span></span>`;
+    return sorting ? `<li data-s="${esc(i.s)}"><button class="grip" data-n="${n}" aria-label="Mover ${esc(titleOf(i))}. Arraste, ou use as setas do teclado"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="go"><i>${n + 1}</i>${txt}</div><button class="bin" data-a="out" data-v="${esc(i.s)}" aria-label="Tirar ${esc(titleOf(i))} deste culto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button><button data-a="swap" data-v="${esc(i.s)}">Trocar</button></li>`
+      : `<li><button class="go" ${s ? `data-a="enter" data-v="c-${esc(c.id)}--${esc(s.id)}"` : 'disabled'}><i>${n + 1}</i>${txt}</button></li>`; }).join('');
+  return top_() + head + `<main class="in song"><h2>${esc(c.o)}</h2><p class="meta">${/-e-/.test(c.id) ? day(c, true) : at(c).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}, ${hour(c)}</p>${sorting && li ? '<p class="hint">Pressione a música e arraste para a posição que quiser.</p>' : ''}${li ? `<ol class="set${sorting ? ' sorting' : ''}">${li}</ol>` : '<p>Nenhuma música escolhida ainda.</p>'}${/-e-/.test(c.id) ? '<button class="del" data-a="evtdel">Apagar culto especial</button>' : ''}</main><div class="dock"><div class="in ${sorting ? 'col' : 'row'}">${li && !sorting ? '' : `<button class="${li ? '' : 'pri'}" data-a="side" data-v="banco">Adicionar do banco</button>`}${li ? `<button class="pri" data-a="sort">${sorting ? 'Pronto' : 'Organizar'}</button>` : ''}</div></div>`; };
+const item = s => { const inC = cid(), has = inC && cult(inC).items.some(i => i.s === s.id), u = usesOf(s).filter(over);
+  return `<button data-a="${inC ? 'put2' : 'open'}" data-v="${esc(s.id)}" ${has ? 'disabled' : ''}><i>${esc(s.orig || s.key)}</i><span><b>${esc(s.title)}</b><span>${esc(s.artist)}</span>${has || u.length ? `${s.artist ? '<br>' : ''}<span>${has ? 'Já está neste culto' : `Último uso em ${day(u[0])}`}</span>` : ''}</span></button>`; };
+const web = t => { const u = x => encodeURIComponent(x), L = (h, n) => `<a href="${h}" target="_blank" rel="noopener">${n}</a>`;
+  return `<div class="row">${L('https://www.google.com/search?q=' + u('cifra ' + t), 'Cifra')}${L('https://www.google.com/search?q=' + u('letra da música ' + t), 'Letra')}${L('https://www.youtube.com/results?search_query=' + u(t), 'Ouvir no YouTube')}</div>`; };
+const outside = () => !q.trim() ? '' : `<section class="web"><h2>Não está no banco?</h2><p>Busque “${esc(q)}” na internet, copie a letra ou a cifra e volte aqui.</p>${web(q)}<button class="pri" data-a="newq">Já copiei, colar no app</button></section>`;
+const rows = () => {
+  const f = songs.filter(s => norm(s.title + ' ' + s.artist + ' ' + s.sections.map(c => c.lines.map(l => l.x).join(' ')).join(' ')).includes(norm(q)));
+  if (!f.length) return `<p>Nenhuma música com “${esc(q)}” no banco.</p>` + outside();
+  return `<h2>${q ? 'Encontradas no banco' : 'Banco de músicas'}</h2>` + f.map(item).join('') + outside();
+};
+const OFF = '<div class="empty"><h2>Não consegui abrir as músicas</h2><p>Confira a internet e se entrou com a senha do grupo. Depois abra a página de novo.</p></div>';
+const finder = () => !songs.length ? '<div class="empty"><h2>Nenhuma música ainda</h2><p>Cole uma letra, com ou sem cifra, e o app separa as partes para você.</p><button class="pri" data-a="new">Adicionar música</button></div>'
+  : `<div class="row find"><input id="q" type="search" placeholder="Nome ou trecho" aria-label="Buscar música" value="${esc(q)}"><button class="pri" data-a="new">Nova música</button></div><div class="songs">${rows()}</div>`;
+const list = () => top_() + '<main class="in">' + (state === 'load' ? '<p>Abrindo as músicas…</p>' : state === 'off' ? OFF : finder()) + '</main>';
+
+const backParts = x => esc(x).replace(/\([^)]*\)/g, m => `<span class="pb${pref.me === 'back' ? ' me' : ''}">${m}</span>`);
+const lyrics = s => `<div class="sheet voz ${pref.me ? 'hl' : ''}">` + s.sections.filter(c => c.lines.some(l => l.x)).map((c, n, all) => mix(s, c, n, all[n - 1]) + `<section class="sec"><h3>${esc(c.n)}</h3>${c.lines.filter(l => l.x).map(l => `<p class="ln${pref.me && (l.who === pref.me || l.who === 'all') ? ' me' : ''}" data-ln="${esc(l.id)}">${backParts(l.x)}</p>`).join('')}</section>`).join('') + '</div>';
+
+const clock = t => `${t / 60 | 0}:${String(Math.round(t) % 60).padStart(2, '0')}`;
+// parte de medley: c.m = música de origem, c.k = tom da parte quando difere do tom da música
+const baseOf = (s, c) => c.k || s.key;
+const riff = (s, l, base, e, cls) => {
+  const who = e.r.i ? ' ' + e.r.i.toLowerCase() : '';
+  const n = steps(s) - capo(s), k = M.move(base, n);
+  let up = e.r.k === 'tab' && e.r.x ? M.dist(e.r.key || base, k) : 0;
+  const body = e.r.k === 'notas' ? M.notes(e.r.x, steps(s), M.move(base, steps(s))) : e.r.x;
+  const tip = up ? `<small>Escrito em ${esc(e.r.key || base)}. Neste tom, toque ${up <= 6 ? up + (up > 1 ? ' casas' : ' casa') + ' acima' : 12 - up + (up < 11 ? ' casas' : ' casa') + ' abaixo'}.</small>` : '';
+  const a = e.r.a, now = M.move(base, steps(s));
+  const sound = !a ? '' : (a.key && M.dist(a.key, now) ? `<small>Áudio gravado em ${esc(a.key)}.</small><br>` : '') + (draft ? `Áudio: ${esc(a.name)} (${clock(a.t)})` : `<button data-a="play" data-v="${esc(a.id)}">Ouvir ${esc(a.name)} (${clock(a.t)})</button>`);
+  const text = `<b>${e.r.x ? 'Riff' + esc(who) + ':' : esc(e.r.i || (draft ? '' : 'Áudio'))}</b> ${e.r.x ? (/\n/.test(body) ? `<pre>${esc(body)}</pre>` : `<code>${esc(body)}</code>`) : ''}${tip}${sound}`;
+  return `<span class="rf">${draft ? `<button class="riff mv${cls}" data-a="ev" data-l="${esc(l.id)}" data-e="${e.i}">${text}</button>` : `<span>${text}</span>`}</span>`;
+};
+// Posição: p = letra onde o acorde está preso; o = quantas larguras de letra ele anda dali para a frente, no vazio (entre palavras ou depois da frase).
+
+const chordLine = (s, l, base) => {
+  const ed = !!draft, n = steps(s) - capo(s), key = M.move(base, n), x = l.x, L = x.length;
+  if (!ed && !l.ev.length && !l.g?.length) return x ? `<p class="ln" data-ln="${esc(l.id)}">${esc(x)}</p>` : '';
+  const G = new Map((l.g || []).filter(v => v.p < L).map(v => [v.p, v.n])), mid = p => p > 0 && p < L && x[p] !== ' ' && x[p - 1] !== ' '; // no meio da palavra só há vazio se a pessoa abriu
+  const its = l.ev.map((e, i) => { const p = Math.min(e.p, L); return { ...e, i, p, o: mid(p) && !G.has(p) ? 0 : e.o || 0 }; });
+  its.sort((a, b) => a.p - b.p || a.o - b.o || a.i - b.i);
+  // simplificado: acordes diferentes que viram o mesmo (G e G/B) aparecem uma vez só
+  if (!ed && pref.sim) { let was = null; for (let k = 0; k < its.length; k++) { const e = its[k]; if (!e.c) continue; const c = M.simple(e.c); if (was && was.s === c && was.c !== e.c) { was.c = e.c; its.splice(k--, 1); continue; } was = { s: c, c: e.c }; its[k] = { ...e, c }; } }
+  const chip = e => { const on = pn?.l === l.id && e.i === (pn.tab === 'ob' ? pn.t : pn.e) ? ' on' : ''; if (e.r) return riff(s, l, base, e, on); const cn = e.c && M.chord(e.c, n, key), t = e.c ? `<b${!ed && pref.dic ? ` role="button" tabindex="0" class="dc" data-a="chd" data-v="${esc(cn)}" data-k="${esc(M.chord(e.c, steps(s), M.move(base, steps(s))))}"` : ''}>${esc(cn)}</b>` : `<em>${esc(e.t)}</em>`;
+    return ed ? `<button class="mv${on}" data-a="ev" data-l="${esc(l.id)}" data-e="${e.i}">${t}</button>` : t; };
+  const lane = (es, gap) => gap ? es.map((e, k) => `${!k && e.o ? `<i style="width:${e.o}ch"></i>` : ''}<span style="${es[k + 1]?.o > e.o ? `width:${es[k + 1].o - e.o}ch` : ''}">${chip(e)}</span>`).join('') : es.map(chip).join('');
+  const cell = (es, gap) => { const c = es.filter(e => e.c), t = es.filter(e => !e.c); return `<span class="c${gap ? '' : ' free'}">${lane(c, gap)}</span>${t.length ? `<span class="n">${lane(t, gap)}</span>` : ''}`; };
+  const here = p => p < L ? its.filter(e => e.p === p && !e.o) : [], sel1 = p => pn?.l === l.id && pn.p === p;
+  const hole = (p, es) => `<span class="s gap${G.has(p) ? ' wide0' : ''}" data-g="${p}"${G.has(p) ? ` style="width:${G.get(p)}ch"` : ''}>${cell(es, true)}${p === L ? ed ? `<button class="end${sel1(p) ? ' on' : ''}" data-a="at" data-l="${esc(l.id)}" data-p="${L}" aria-label="Adicionar depois da letra">+</button>` : x ? '<span></span>' : '' : '<span> </span>'}</span>`;
+  const cuts = new Set(its.filter(e => !e.o).map(e => e.p)); if (ed) M.syllables(x).forEach(p => cuts.add(p));
+  const seg = (a, b) => { const t = esc(x.slice(a, b)); return `<span class="s">${cell(here(a))}${ed ? `<button class="${sel1(a) && !pn.o ? 'on' : ''}" data-a="at" data-l="${esc(l.id)}" data-p="${a}">${t}</button>` : `<span>${t}</span>`}</span>`; };
+  const holes = [...new Set([...its.filter(e => e.o && e.p < L).map(e => e.p), ...G.keys()])]; let out = '';
+  for (const w of x.matchAll(/^\s+|\S+\s*/g)) { const a = w.index, b = a + w[0].length, at = [a, ...holes.filter(p => p > a && p < b).sort((i, j) => i - j)]; let q = '';
+    at.forEach((g, k) => { const z = at[k + 1] ?? b, gap = holes.includes(g) ? hole(g, its.filter(e => e.p === g && e.o)) : ''; if (k) q += gap; else out += gap;
+      const c = [g, ...[...cuts].filter(p => p > g && p < z).sort((i, j) => i - j), z]; q += `<span class="w" data-w="${g}">${c.slice(0, -1).map((p, i) => seg(p, c[i + 1])).join('')}</span>`; });
+    out += at.length > 1 ? `<span class="wg">${q}</span>` : q; }
+  const end = its.filter(e => e.p === L); if (ed || end.length) out += hole(L, end);
+  return `<div class="cl${hit === l.id ? ' hit' : ''}" data-line="${esc(l.id)}">${out}${ed && l.ev.some(e => e.c) ? '<button class="grab" aria-label="Arrastar todas as cifras desta linha"><i></i></button>' : ''}</div>`;
+};
+// zoom da edição: zm muda o tamanho da letra e das cifras; acima de 1, a folha fica mais larga que a tela e anda para os lados
+let zm = 1, pz = null;
+const zCss = () => `--z:${zm};--fs:${pref.fs * zm}px;width:${Math.max(1, zm) * 100}%`;
+const asRow = x => [...x.matchAll(/\S+/g)].map(m => { const c = M.bare(m[0]); return c ? { p: m.index, c } : { p: m.index, t: m[0] }; });
+const doubt = l => { if (!draft) return ''; if (!l.x) return isNew && l.ev.some(e => e.c) ? `<button class="plain fx" data-a="tolyric" data-l="${esc(l.id)}">É letra</button>` : ''; if (l.ev.some(e => e.c)) return ''; const t = asRow(l.x), c = t.filter(e => e.c); return c.length > 1 && c.length * 2 >= t.length || c.some(e => !/^(A|E|Em)$/.test(e.c)) ? `<button class="plain fx" data-a="tochord" data-l="${esc(l.id)}">É cifra</button>` : ''; };
+const mix = (s, c, i, prev, btn) => !c.m || c.m === prev?.m ? '' : `<div class="mix"><div><b>${esc(c.m)}</b><small>Tom ${esc(M.move(baseOf(s, c), steps(s)))}</small></div>${btn && i ? `<button class="sm" data-a="medkey" data-s="${esc(c.id)}">Mudar tom daqui</button>` : ''}</div>`;
+const chords = s => `<div class="zb${draft && zm > 1 ? ' zi' : ''}"><div class="sheet ${draft ? 'ed' : ''}" ${draft ? `style="${zCss()}"` : ''}>` + s.sections.map((c, i) => mix(s, c, i, s.sections[i - 1], !draft) + `<section class="sec">${draft && s.sections.length > 1 ? `<div class="sh"><h3>${esc(c.n)}</h3><button class="plain" data-a="copy" data-s="${esc(c.id)}">Copiar cifras de outra parte</button></div>` : `<h3>${esc(c.n)}</h3>`}${draft && c.u && (f => f ? `<button class="plain fx" data-a="relink" data-s="${esc(c.id)}">Voltar a seguir ${f.S.n === c.n ? 'o primeiro' : '“' + esc(f.S.n) + '”'}</button>` : '')(leader(draft, c)) || ''}${c.lines.map(l => chordLine(s, l, baseOf(s, c)) + doubt(l)).join('')}</section>`).join('') + '</div></div>';
+
+// Editar letra mostra só letra: linha sem letra e parte só instrumental ficam guardadas, fora da tela. typed2 = linhas mexidas aqui, que não somem se a pessoa apagar o texto
+let typed2 = new Set();
+const mute1 = l => !l.x.trim() && l.ev.length > 0 && !typed2.has(l.id), sung = c => !c.lines.length || c.lines.some(l => !mute1(l));
+const lyricEd = s => s.sections.filter(sung).map((c, i) => `<section class="sec"><div class="row eh"><input id="n-${esc(c.id)}" data-i="sec" data-s="${esc(c.id)}" value="${esc(c.n)}" aria-label="Nome da parte" list="partes"><button data-a="secup" data-s="${esc(c.id)}" ${i ? '' : 'disabled'}>Subir</button><button data-a="secdup" data-s="${esc(c.id)}">Duplicar</button><button class="del" data-a="secdel" data-s="${esc(c.id)}">Apagar</button></div>${c.lines.filter(l => !mute1(l)).map(l => `<div class="el" data-ln="${esc(l.id)}"><button class="${l.who}" data-a="who" data-l="${esc(l.id)}" aria-label="Quem canta: ${VO[l.who]}. Toque para trocar">${SHORT[l.who]}</button><input id="l-${esc(l.id)}" data-i="line" data-l="${esc(l.id)}" value="${esc(l.x)}" aria-label="Linha da letra" autocomplete="off"></div>`).join('')}<div class="row"><button data-a="lineadd" data-s="${esc(c.id)}">Nova linha</button><button data-a="secwho" data-s="${esc(c.id)}">Trocar a voz da parte toda</button></div></section>`).join('')
+  + `<button data-a="secadd">Adicionar parte</button><datalist id="partes">${['Verso 1', 'Verso 2', 'Pré-refrão', 'Refrão', 'Ponte', 'Final'].map(o => `<option>${o}</option>`).join('')}</datalist>`;
+
+const nameOf = m => m === '*' ? 'Só neste culto' : mins.find(x => x.id === m)?.n || '';
+// ministro escolhido: no culto, o do culto; no banco, o que a pessoa escolheu no aparelho dela
+const minOf = s => cid() ? inCult(s)?.m : my(s).m;
+const minBar = s => { const i = inCult(s);
+  const vb = pref.tab === 'musicos' && Object.keys(s.vs).length || pref.tab === 'musicos' && i?.a ? `<div class="whob"><small>Versão</small><button class="who1 ver" data-a="ver">${vOf(s) ? esc(nameOf(vOf(s)) || 'Sem nome') : 'Original'}</button></div>` : '';
+  return `<div class="whos"><div class="whob"><small>Escolher ministro</small><button class="who1" data-a="minask">${esc(nameOf(minOf(s))) || 'Selecionar'}</button></div>${vb}${pref.tab === 'musicos' ? `<div class="whob"><small>Cifra</small><div class="sg">${[['', 'Avançado'], ['1', 'Simplificado']].map(([v, t]) => `<button data-a="sim" data-v="${v}" aria-pressed="${!!v === !!pref.sim}">${t}</button>`).join('')}</div></div>` : ''}</div>`; };
+const walk = s => { if (!cid()) return ''; const c = cult(cid()), a = c.items.filter(i => songs.some(x => x.id === i.s)), n = a.findIndex(i => i.s === s.id); if (n < 0) return '';
+  const b = (i, t) => `<button class="pri" ${i ? `data-a="open" data-v="c-${esc(c.id)}--${esc(i.s)}" aria-label="${t}: ${esc(titleOf(i))}"` : 'disabled'}>${t}</button>`;
+  return `<div class="dock"><div class="in row walk">${b(a[n - 1], 'Anterior')}${b(a[n + 1], 'Próxima')}</div></div>`; };
+const song = s => {
+  const mus = pref.tab === 'musicos', n = steps(s), k = M.move(s.key, n), cp = capo(s), chip_ = !mus && !draft && nameOf(minOf(s));
+  const bar = draft
+    ? `<div class="row"><button class="back" data-a="cancel" aria-label="Sair da edição"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><b class="g ttl">${isNew ? 'Música nova' : mus ? dv === '*' ? 'Só neste culto' : dv ? 'Versão de ' + esc(nameOf(dv) || 'outro ministro') : 'Editar cifras' : 'Editar trechos'}</b><button data-a="more">Mais</button></div>`
+    : `<div class="row"><button class="back" data-a="home" aria-label="Voltar para a lista"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><span class="g"></span>${chip_ ? `<span class="key tomv" aria-label="Tom ${k}"><small>Tom</small>${k}</span>` : ''}${mus
+      ? `<button data-a="tone" data-v="-1" aria-label="Baixar meio tom">−</button><button class="key" data-a="keys" aria-label="Tom ${k}. Escolher outro"><small>Tom</small>${k}</button><button data-a="tone" data-v="1" aria-label="Subir meio tom">+</button><button data-a="capo" data-on="${!!cp}">Capo${cp ? ' ' + cp : ''}</button>`
+      : ['min', 'back'].map(v => `<button data-a="me" data-v="${v}" data-on="${pref.me === v}" aria-pressed="${pref.me === v}">${SHORT[v]}</button>`).join('')}<button data-a="fs" aria-label="Mudar tamanho da letra">Aa</button><button data-a="roll" data-on="${!!scrolling}">${scrolling ? 'Parar' : 'Rolar'}</button></div>${sp ? spd() : ''}`;
+  const or = s.orig || s.key, info = [s.artist, s.bpm && s.bpm + ' bpm', s.time, 'Tom original ' + or, !mus && !chip_ && k !== or && 'Hoje em ' + k, draft && mus && k !== or && 'Cifras em ' + k, mus && cp && `Capo ${cp}, formas de ${M.move(s.key, n - cp)}`].filter(Boolean).map(esc).join(' · ');
+  const hint = !draft ? '' : `<p class="hint">${mus ? isNew ? 'Se uma linha saiu trocada, toque em “É cifra” ou “É letra”.' : 'Toque para mudar. Segure 1 segundo e arraste para mover; o ponto move a linha toda. Abaixe a cifra entre duas letras para abrir a palavra. Use dois dedos para o zoom.' : 'Toque no nome da voz para trocar entre Ministro, Back e Todos. O que ficar entre parênteses numa linha aparece como back vocal.'}</p>`;
+  return top_() + `<div class="bar"><div class="in">${bar}${draft ? '' : `<button class="fe" data-a="fe" tabindex="-1"><span>${mus ? 'Editar cifras' : 'Editar letra'}</span></button>`}</div></div><main class="in song" style="--fs:${pref.fs}px"><h2>${esc(s.title)}</h2><p class="meta">${info}</p>${draft ? '' : minBar(s)}${hint}${mus ? chords(view(s)) : draft ? lyricEd(s) : lyrics(cut(s))}${draft ? '' : `<div class="row"><button class="sm" id="ed0" data-a="${mus ? 'edit' : 'editask'}">${mus ? 'Editar cifras' : 'Editar letra'}</button>${mus ? `<button class="sm" data-a="dic" data-on="${!!pref.dic}" aria-pressed="${!!pref.dic}">Ver acordes</button><button class="sm" data-a="apoio">Apoio</button>` : ''}${cid() ? '' : '<span class="g"></span><button class="pri" data-a="use">Usar num culto</button>'}</div>`}</main>`
+    + (draft ? `<div class="dock">${mus && pn ? panel() : ''}<div class="in row"><button data-a="undo" ${hist.length ? '' : 'disabled'}>Desfazer</button><button class="pri sv" data-a="save">Salvar</button></div></div>` : walk(s));
+};
+// ---------- apoio ----------
+// material de consulta por instrumento, em materiais/{idDaMusica}: ord = partes na ordem da música; it = [{id, i: instrumento, g: parte, k: 'tab'|'foto'|'audio', n: nome, key, x | a:{id,n,m,t,name,em}}]
+const INS = { teclado: 'Teclado', guitarra: 'Guitarra', baixo: 'Baixo', violao: 'Violão', bateria: 'Bateria' }, KIND = { tab: 'Tablatura', foto: 'Foto', audio: 'Áudio' };
+let mats = new Map(), apEd = false, apPick = false, apF = null, apY = 0;
+const onAp = () => /\/apoio$/.test(hash()) && !draft && !form && pref.tab === 'musicos' && !!cur();
+const cleanM = d => ({ ord: (Array.isArray(d?.ord) ? d.ord : []).map(String), it: (Array.isArray(d?.it) ? d.it : []).filter(x => x?.id && INS[x.i] && KIND[x.k] && (x.k === 'tab' || x.a?.id)) });
+const mat = sid => mats.get(sid) || { ord: [], it: [] };
+const partNames = s => { const own = [...new Set(s.sections.map(c => c.n.trim()).filter(Boolean))], has = r => own.some(n => r.test(n)); return [...(has(/^intro/i) ? [] : ['Introdução']), ...own, ...[['Riff', /^riff/i], ['Interlúdio', /^interl/i], ['Solo', /^solo/i], ['Ponte', /^ponte/i], ['Final', /^final/i]].filter(([, r]) => !has(r)).map(([n]) => n)]; };
+const placeG = (d, s, g) => { if (d.ord.includes(g)) return; const L = partNames(s), r = n => { const i = L.indexOf(n); return i < 0 ? L.length - 1.5 : i; }, i = d.ord.findIndex(n => r(n) > r(g)); d.ord.splice(i < 0 ? d.ord.length : i, 0, g); };
+const matGroups = (d, i) => { const it = d.it.filter(x => x.i === i), g = [...new Set(it.map(x => x.g))].sort((a, b) => d.ord.indexOf(a) - d.ord.indexOf(b)); return g.map(n => ({ n, it: it.filter(x => x.g === n) })); };
+const BIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg>';
+const matItem = (s, x) => { const now = M.move(s.key, steps(s)), nm = x.n || (x.k === 'audio' ? x.a.name : '');
+  return `<div class="mi">${nm ? `<b>${esc(nm)}</b>` : ''}${KEY.test(x.key) && x.key !== now ? `<small>Material no tom ${esc(x.key)}; a música está em ${esc(now)}</small>` : ''}${x.k === 'tab' ? `<pre tabindex="0">${esc(x.x)}</pre>` : x.k === 'foto' ? `<button class="fot" data-a="apbig" data-v="${esc(x.id)}" style="aspect-ratio:${+x.a.w || 4}/${+x.a.h || 3}" aria-label="Ampliar foto"><img data-ph="${esc(x.id)}" alt="${esc(x.n || 'Foto de ' + x.g)}"></button>` : `<button class="pri" data-a="play" data-v="${esc(x.a.id)}">Ouvir (${clock(x.a.t)})</button>`}${apEd ? `<div class="row nw"><button class="sm" data-a="apedit" data-v="${esc(x.id)}">Editar</button><button class="bin" data-a="apdel" data-v="${esc(x.id)}" aria-label="Apagar">${BIN}</button></div>` : ''}</div>`; };
+// cada pedaço ocupa até 240 KB no banco, que tem 100 MB
+const used = () => { let n = 0; for (const s of songs) for (const a of audios(s).values()) n += a.n; for (const d of mats.values()) for (const x of d.it) n += x.a?.n || 0; return Math.ceil(n * .24); };
+const apoio = s => { const d = mat(s.id), i = pref.ins, pick = apPick || !INS[i], bar = t => top_() + `<div class="bar"><div class="in row"><button class="back" data-a="home" aria-label="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><b class="g ttl">${t}</b>${pick ? '' : '<button data-a="apins">Trocar instrumento</button>'}</div></div>`;
+  if (pick) return bar('Apoio') + `<main class="in song"><h2>${esc(s.title)}</h2><p class="meta">Escolha o instrumento</p><div class="inss">${Object.entries(INS).map(([k, n]) => { const c = d.it.filter(x => x.i === k).length; return `<button data-a="apgo" data-v="${k}" class="${c ? '' : 'nil'}"><b>${n}</b><small>${c ? c + (c > 1 ? ' itens' : ' item') : 'Vazio'}</small></button>`; }).join('')}</div></main>`;
+  const G = matGroups(d, i);
+  return bar('Apoio') + `<main class="in song apm"><h2>${INS[i]}</h2><p class="meta">${esc(s.title)}</p>${G.map((g, n) => `<section class="sec"><div class="gh"><h3>${esc(g.n)}</h3>${apEd && n ? `<button class="sm" data-a="apup" data-v="${esc(g.n)}">Subir</button>` : ''}</div>${g.it.map(x => matItem(s, x)).join('')}</section>`).join('') || `<p>Nada para ${INS[i].toLowerCase()} nesta música ainda.</p>`}${apEd ? `<p class="meta">Fotos e áudios do app: ${used()} de 100 MB</p>` : ''}</main><div class="dock"><div class="in row">${G.length ? `<button data-a="aped" data-on="${apEd}">${apEd ? 'Pronto' : 'Editar'}</button>` : ''}<button class="pri" data-a="apadd">Adicionar</button></div></div>`; };
+const photos = () => { for (const im of document.querySelectorAll('img[data-ph]:not([src])')) { const x = mat(id()).it.find(x => x.id === im.dataset.ph); if (x && db) Sound.url(db, x.a).then(u => im.src = u).catch(() => { im.alt = 'Não consegui abrir a foto. Veja a internet.'; }); } };
+const putMat = async (sid, fn) => { const ref = db.doc('materiais/' + sid), d = cleanM(clone((await ref.get()).data() || {})); fn(d); d.ord = d.ord.filter(g => d.it.some(x => x.g === g)); if (d.it.length) await ref.set(d); else await ref.delete(); mats.set(sid, d); render(); };
+const dropMat = async sid => { const ref = db.doc('materiais/' + sid), d = (await ref.get()).data(); if (!d) return; for (const x of d.it || []) if (x.a) await Sound.drop(db, x.a).catch(() => {}); await ref.delete(); mats.delete(sid); };
+const apForm = () => { const f = apF, s = cur(), L = partNames(s), other = f.g === '*'; for (const n of mat(s.id).ord) if (!L.includes(n)) L.push(n);
+  open_(`<h3>${f.id ? 'Editar material' : 'Adicionar em ' + INS[f.i]}</h3><label>Parte da música<select id="ap-g">${L.map(n => `<option ${n === f.g ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="*" ${other ? 'selected' : ''}>Outro nome</option></select></label>${other ? `<label>Nome da parte<input id="ap-gn" value="${esc(f.gn || '')}" placeholder="Ex.: Riff do pré-refrão"></label>` : ''}<label>Título, se quiser<input id="ap-n" value="${esc(f.n || '')}"></label><label>Tom deste material<select id="ap-key">${[...M.MAJ, ...M.MIN].map(k => `<option ${k === f.key ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+${f.id ? '' : `<div class="sg3">${Object.entries(KIND).map(([k, n]) => `<button data-a="apk" data-v="${k}" data-on="${f.k === k}" aria-pressed="${f.k === k}">${n}</button>`).join('')}</div>`}<div id="ap-b">${f.busy ? `<p role="status">${esc(f.busy)}</p>` : f.k === 'tab' ? `<label>Tablatura ou notas<textarea id="ap-x" rows="8" spellcheck="false" autocapitalize="off" autocorrect="off">${esc(f.x || '')}</textarea></label>` : f.id ? '' : `<label class="fbtn pri">${f.k === 'foto' ? 'Escolher foto' : 'Escolher áudio'}<input id="ap-f" type="file" accept="${f.k === 'foto' ? 'image/*' : 'audio/*,video/mp4,.m4a,.mp3,.wav,.aac'}"></label>${f.k === 'audio' ? '<p>Até 2 minutos.</p>' : ''}`}</div>
+<div class="row mt"><button data-a="shut">Voltar</button>${!f.busy && f.k === 'tab' && !f.id && TABS[INS[f.i] === 'Violão' ? 'Guitarra' : INS[f.i]] ? '<button data-a="apmod">Usar modelo</button>' : ''}${!f.busy && (f.k === 'tab' || f.id) ? '<button class="pri g" data-a="apok">Salvar</button>' : ''}</div>`); };
+const apRead = () => { const f = apF, v = q => $(q)?.value; f.g = v('#ap-g') ?? f.g; f.gn = v('#ap-gn') ?? f.gn; f.n = (v('#ap-n') ?? f.n ?? '').trim(); f.key = v('#ap-key') ?? f.key; f.x = v('#ap-x') ?? f.x; const g = (f.g === '*' ? f.gn || '' : f.g).trim().slice(0, 60); return { i: f.i, g, k: f.k, n: f.n.slice(0, 80), key: f.key }; };
+const apFile = async file => { const f = apF, s = cur(), o = apRead(); if (!o.g) return toast('Escreva o nome da parte'); if (!db) return toast('Sem conexão com as músicas salvas.'); if (file.size > 60e6) return toast('Arquivo grande demais. Use um menor.');
+  const say = t => { f.busy = t; if (apF === f && dlg.open) apForm(); }, foto = f.k === 'foto'; say(foto ? 'Preparando a foto…' : 'Preparando o áudio…');
+  let e; try { e = await (foto ? Sound.photo(file) : Sound.encode(file)); } catch { say(''); return toast(foto ? 'Não consegui abrir essa foto.' : 'Não consegui abrir esse áudio. Tente m4a, mp3 ou wav.'); }
+  say('Guardando…'); let a = null;
+  try { const k = 'a-' + M.uid() + M.uid(), n = await Sound.save(db, e.blob, k); a = { id: k, n, em: iso(new Date()), ...(foto ? { m: 'image/jpeg', w: e.w, h: e.h } : { t: e.t, name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Áudio' }) };
+    await putMat(s.id, d => { d.it.push({ id: 'i-' + M.uid(), ...o, a }); placeG(d, s, o.g); }); if (apF === f) { apF = null; shut(); } toast(e.cut ? 'Guardado, só os 2 primeiros minutos' : foto ? 'Foto guardada' : 'Áudio guardado');
+  } catch (x) { if (a) Sound.drop(db, a).catch(() => {}); say(''); toast(x?.code === 'quota_exceeded' ? 'O espaço do app encheu. Apague algum áudio ou foto antes.' : NOPE); } };
+// descobrir o tom por um trecho cantado: form.tom = {st: 'busy'|'no'|'ok', l: [tons], weak}, form.key = tom escolhido
+const tomBox = () => { const t = form.tom, k = form.key;
+  if (t?.st === 'busy') return '<b>Tom da música</b><p role="status">Ouvindo a melodia…</p>';
+  const add = `<label class="fbtn">${t ? 'Tentar outro áudio' : 'Descobrir o tom'}<input id="f-au" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.aac"></label>`, how = 'Anexe um áudio de 10 a 20 segundos cantando a melodia, sem instrumento. Cante até o fim da frase.';
+  return `<b>Tom da música</b>` + (t?.st === 'ok' ? `<p>${t.weak ? 'Trecho curto, pode não estar certo. ' : ''}Toque em “Ouvir”, cante junto e escolha.</p><div class="toms">${t.l.map((x, i) => `<div class="${i ? '' : 'top'}"><b>${esc(x)}</b><span>${i ? 'Também pode ser' : 'Mais provável'}</span><button data-a="tomplay" data-v="${esc(x)}" aria-label="Ouvir o acorde de ${esc(x)}">Ouvir</button><button data-a="tomuse" data-v="${esc(x)}" data-on="${x === k}" aria-pressed="${x === k}">${x === k ? 'Escolhido' : 'Usar'}</button></div>`).join('')}</div>` : `<p>${t?.st === 'no' ? 'Não achei uma melodia clara. ' : ''}${how}</p>`) + add; };
+const tomFind = async file => { const f = form; if (file.size > 60e6) return toast('Arquivo grande demais. Use um trecho menor.'); f.tom = { st: 'busy' }; delete f.key; const show = () => { if (form === f && $('#f-tom')) $('#f-tom').innerHTML = tomBox(); }; show(); Sound.hush();
+  try { const r = await Sound.key(file); f.tom = r.l.length ? { st: 'ok', weak: r.weak, l: r.l.map(x => (x.min ? M.MIN : M.MAJ)[x.n]) } : { st: 'no' }; } catch { f.tom = null; toast('Não consegui abrir esse áudio. Tente m4a, mp3 ou wav.'); } show(); };
+const newForm = () => top_() + `<main class="in song"><h2>Nova música</h2>
+<label>Nome da música<input id="f-title" data-i="form" value="${esc(form.title)}"></label><label>Artista<input id="f-artist" data-i="form" value="${esc(form.artist)}"></label><div class="web" id="f-web">${form.title.trim() ? web(form.title) : ""}</div>
+<label>Cole aqui a cifra ou a letra<textarea id="f-raw" data-i="form" rows="11" spellcheck="false" autocapitalize="off" style="font-family:'JetBrains Mono',monospace;font-size:16px;white-space:pre;overflow-x:auto" placeholder="${esc('Cole do jeito que veio do site.')}">${esc(form.raw)}</textarea></label><section class="tom" id="f-tom">${tomBox()}</section></main><div class="dock"><div class="in row"><button data-a="formoff">Voltar</button><button class="pri sv" data-a="formok">Continuar</button></div></div>`;
+
+// ---------- medley ----------
+const shiftSec = (c, base, n, also) => { const b = c.k || base, k = M.move(b, n); M.rekey({ key: b, sections: also ? [c, also] : [c] }, k); if (k === base) delete c.k; else c.k = k; return c; };
+const rekeyAll = (s, k) => { s.orig ||= s.key; const n = M.dist(s.key, k), go = c => { const b = c.k || s.key, t = M.move(b, n); M.rekey({ key: b, sections: [c, twin(s, c)] }, t); if (c.k) c.k = t; }; s.sections.forEach(go); for (const v of Object.values(s.vs || {})) v.add.forEach(x => go(x.s)); s.key = k; };
+// tom em que a música entra: o do medley, ou o relativo quando uma é maior e a outra menor
+const enterKey = (k, base) => { const n = M.dist('C', base); return M.isMinor(k) === M.isMinor(base) ? base : M.isMinor(k) ? M.MIN[(n + 9) % 12] : M.MAJ[(n + 3) % 12]; };
+const partsOf = (s, base) => { const n = M.dist(s.key, enterKey(s.key, base)); return clone(s.sections).map(c => { const b = c.k || s.key, k = M.move(b, n); M.rekey({ key: b, sections: [c] }, k); delete c.k; if (k !== base) c.k = k; c.m ||= s.title; c.id = M.uid(); c.lines.forEach(l => l.id = M.uid()); return c; }); };
+const first = c => c.lines.find(l => l.x)?.x || 'Só instrumental';
+const medView = () => { const m = form.med;
+  return top_() + `<main class="in song"><h2>Criar medley</h2><p class="meta">Tudo no tom ${esc(m.key)}. As músicas originais não mudam.</p><p class="hint">Tire as partes que não quer e arraste para mudar a ordem.</p>
+<ol class="set sorting">${m.parts.map((c, n) => `<li data-s="${esc(c.id)}"><button class="grip" data-n="${n}" aria-label="Mover ${esc(c.n)}. Arraste, ou use as setas do teclado"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="go"><span><b>${esc(c.n)}</b><span>${esc(c.m)}</span><small>${esc(first(c))}</small></span></div><button class="bin end" data-a="medout" data-v="${esc(c.id)}" aria-label="Tirar ${esc(c.n)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></li>`).join('')}</ol>${m.parts.length ? '' : '<p>Nenhuma parte. Adicione uma música do banco.</p>'}
+<button data-a="medbank">Adicionar do banco</button></main><div class="dock"><div class="in row"><button data-a="medoff">Descartar</button><button class="pri" data-a="medsave">Salvar medley</button></div></div>`; };
+const medBlocks = () => { const p = form.med.pick, s = songs.find(x => x.id === p.s), ps = form.med.parts, k = enterKey(s.key, form.med.key);
+  open_(`<h3>${esc(s.title)}</h3><p>Escolha as partes que entram. A música vai para o tom ${esc(k)}.</p><div class="old blocks">${s.sections.map((c, i) => `<button data-a="medtog" data-v="${i}" data-on="${p.on.includes(i)}" aria-pressed="${p.on.includes(i)}"><b>${esc(c.n)}</b><small>${esc(first(c))}</small></button>`).join('')}</div>
+<label>Onde emendar<select id="md-w">${['No começo do medley', ...ps.map((c, i) => `Depois de ${i + 1}. ${c.n} (${c.m})`)].map((t, i) => `<option value="${i}" ${i === (p.w ?? ps.length) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label><div class="row"><button data-a="medbank">Outra música</button><button class="pri g" data-a="medadd">Emendar</button></div>`); };
+const render = () => {
+  if (drag || mv || pz) return; if (!draft) typed2.clear(); follow(); const zx = $('.zb')?.scrollLeft;
+  if (!draft || pn && !draft.sections.some(s => s.lines.some(l => l.id === pn.l))) pn = null;
+  if (form) app.innerHTML = form.med ? medView() : newForm();
+  else if (cur()) app.innerHTML = onAp() ? apoio(cur()) : song(cur());
+  else if (cid()) app.innerHTML = cultView(cult(cid()));
+  else app.innerHTML = hash() === 'banco' ? list() : home();
+  photos(); fit(); if (zx && $('.zb')) $('.zb').scrollLeft = zx;
+};
+// depois de desenhar: riff comprido recua para caber, itens que se encostam sobem um degrau, e o ponto da linha vai para o lado livre
+const fit = () => {
+  for (const cl of document.querySelectorAll('.sheet .cl')) {
+    const box = cl.getBoundingClientRect(), its = [...cl.querySelectorAll('.n>*')];
+    // cifras apertadas: a seguinte anda um pouco ou sobe um degrau, sem empurrar a letra. No máximo dois andares, sempre na ordem
+    { const ed = !!cl.closest('.ed'), lim = box.right - (ed ? 30 : 0), els = [...cl.querySelectorAll(ed ? '.c .mv' : '.c b')], rows = new Map(), gap = ed ? 4 : 6;
+      for (const el of els) { const r = el.getBoundingClientRect(), k = el.closest('.s').offsetTop; if (!rows.has(k)) rows.set(k, []); rows.get(k).push({ el, x: r.left, w: r.width, h: r.height + 2 }); }
+      for (const v of rows.values()) { const end = [-1e9, -1e9]; let top = 0, last = -1e9; const hh = Math.max(...v.map(x => x.h));
+        for (const x of v) { const s = end.map(e => Math.max(0, e + gap - x.x, last - x.x)); x.lv = s[0] <= (ed ? 10 : 14) || s[0] <= s[1] + 4 ? 0 : 1; x.to = x.x + s[x.lv]; end[x.lv] = x.to + x.w; last = x.to; top = Math.max(top, x.lv); }
+        const R = [lim, lim]; for (const x of [...v].reverse()) { x.to = Math.min(x.to, R[x.lv] - x.w); R[x.lv] = x.to - gap; }
+        for (const x of v) { const d = Math.round(x.to - x.x); if (d) x.el.style.left = d + 'px'; if (x.lv) x.el.style.bottom = hh + 'px'; }
+        if (top) new Set(v.map(x => x.el.closest('.c'))).forEach(c => c.style.minHeight = 2 * hh + 'px'); } }
+    for (const r of cl.querySelectorAll('.rf')) { const b = r.firstElementChild, over = b.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 6 : 0); if (over > 0) b.style.marginLeft = -over + 'px'; }
+    if (its.length > 1) { const put = []; its.map(el => { const c = el.querySelector('.riff,.rf>span,.mv,em') || el, r = c.getBoundingClientRect(); return { el, row: el.closest('.s').offsetTop, a: r.left, b: r.right, h: r.height + 3 }; }).sort((x, y) => x.row - y.row || x.a - y.a).forEach(x => { let up = 0; for (const y of put) if (y.row === x.row && y.b > x.a - 2 && y.a < x.b + 2) up = Math.max(up, y.up + y.h); x.up = up; put.push(x); }); put.forEach(x => { if (x.up) x.el.style.marginBottom = x.up + 'px'; }); }
+    const g = cl.querySelector('.grab'); if (!g) continue;
+    // o ponto fica perto da cifra da ponta, no lado com mais espaço livre
+    const all = [...cl.querySelectorAll('.c .mv')], row = all[0].closest('.s').offsetTop, cs = all.filter(b => b.closest('.s').offsetTop === row).map(b => b.getBoundingClientRect()), lo = Math.min(...cs.map(r => r.left)) - box.left, hi = Math.max(...cs.map(r => r.right)) - box.left, W = box.width, left = lo > W - hi;
+    g.classList.toggle('gl', left); g.style.left = (left ? Math.max(0, lo - 46) : Math.min(W - 36, hi + 8)) + 'px'; g.style.top = Math.max(...cs.map(r => r.top)) - box.top - 2 + 'px';
+  }
+};
+
+const unfit = () => { for (const [q, p] of [['.mv', ['left', 'bottom']], ['.c', ['min-height']], ['.rf>*', ['margin-left']], ['.n>*', ['margin-bottom']]]) for (const e of document.querySelectorAll('.sheet.ed ' + q)) p.forEach(x => e.style.removeProperty(x)); };
+// pinça: o ponto entre os dois dedos continua no lugar
+const pinch = () => { const p = pz; if (!p || !p.el.isConnected) return; p.raf = 0; let z = Math.max(.6, Math.min(2, p.z0 * p.d / p.d0)); if (Math.abs(z - 1) < .05) z = 1; z = Math.round(z * 50) / 50;
+  if (z !== zm) { zm = z; unfit(); p.el.style.cssText = zCss(); p.box.classList.toggle('zi', zm > 1); fit(); }
+  const r = p.cl.getBoundingClientRect(); scrollBy(0, r.top + p.fy * r.height - p.y); if (zm > 1) { const q = p.el.getBoundingClientRect(); p.box.scrollLeft += q.left + p.fx * q.width - p.x; } };
+const two = e => { const [a, b] = e.touches; return { d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; };
+document.addEventListener('touchstart', e => { const el = $('.sheet.ed'); if (e.touches.length !== 2 || !el || mv?.on || drag || dlg.open || [...e.touches].some(t => t.target.closest?.('.pn,.dock,.bar,header'))) return; if (e.cancelable) e.preventDefault(); if (mv) mvEnd(false); eat = true;
+  const t = two(e), cl = lineAt(t.y), r = cl.getBoundingClientRect(), q = el.getBoundingClientRect(); pz = { ...t, d0: t.d, z0: zm, el, cl, box: $('.zb'), fy: (t.y - r.top) / r.height, fx: (t.x - q.left) / q.width }; }, { passive: false });
+document.addEventListener('touchmove', e => { if (!pz || e.touches.length < 2) return; if (e.cancelable) e.preventDefault(); Object.assign(pz, two(e)); pz.raf ||= requestAnimationFrame(pinch); }, { passive: false });
+for (const t of ['touchend', 'touchcancel']) document.addEventListener(t, e => { if (!pz || e.touches.length > 1) return; if (pz.raf) { cancelAnimationFrame(pz.raf); pinch(); } pz = null; eat = true; });
+document.addEventListener('gesturestart', e => { if ($('.sheet.ed')) e.preventDefault(); });
+
+// ---------- janelas ----------
+const open_ = (h, c = '') => { dlg.className = c; dlg.innerHTML = h; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; };
+const shut = () => { if (dlg.open) dlg.close(); };
+dlg.addEventListener('click', e => { if (e.target === dlg) shut(); });
+const pick = (arr, a, on) => `<div class="pick chs">${arr.map(c => `<button data-a="${a}" data-v="${esc(c)}" data-on="${c === on}">${esc(c)}</button>`).join('')}</div>`;
+// ---------- painel de cifras ----------
+// pn: l = linha, p = posição, e = acorde escolhido, t = observação escolhida (índices em l.ev), tab 'ac'|'ob', kind 'rec'|'riff'
+const sel = (lid, p, e, o = 0) => {
+  const { l } = find(lid), L = l.x.length, one = e == null ? null : l.ev[e], end = p >= L; if (one) o = one.o || 0;
+  const idx = f => { const i = l.ev.findIndex(x => Math.min(x.p, L) === p && (x.o || 0) === o && f(x)); return i < 0 ? null : i; };
+  const tab = one ? one.c ? 'ac' : 'ob' : pn?.tab || 'ac', kind = one?.r ? 'riff' : one?.t ? 'rec' : pn?.tab === 'ob' ? pn.kind : 'rec';
+  pn = { l: lid, p, o, tab, kind, more: false, e: one?.c ? e : end ? null : idx(x => x.c), t: one && !one.c ? e : end ? null : idx(x => kind === 'riff' ? x.r : x.t) };
+  if (!one && pn.t == null && !end) { const i = idx(x => x.t || x.r); if (i != null) { pn.t = i; pn.kind = l.ev[i].r ? 'riff' : 'rec'; } }
+};
+// observação do tipo escolhido, na posição escolhida
+const obsAt = () => { const { l } = find(pn.l), i = l.ev.findIndex(x => Math.min(x.p, l.x.length) === pn.p && (x.o || 0) === pn.o && (pn.kind === 'riff' ? x.r : x.t)); pn.t = i < 0 ? null : i; };
+// fim da frase: o próximo acorde entra depois do último
+const wide = e => (e.c || e.t).length + 1;
+const tail = l => { const L = l.x.length, es = l.ev.filter(e => e.p >= L && !e.r); return es.length ? Math.max(...es.map((e, i) => (e.o || 0) + wide(e)), es.reduce((n, e) => n + wide(e), 0)) : L ? 1 : 0; };
+const show = () => { // a sílaba escolhida nunca fica atrás do painel
+  render(); const b = $('.ed .s>.on') || $('.ed .on'), d = $('.dock'); if (!b || !d) return;
+  const r = b.getBoundingClientRect(), z = d.getBoundingClientRect().top, t = $('.bar').getBoundingClientRect().bottom;
+  if (r.bottom > z - 14 || r.top < t + 60) scrollBy({ top: r.top - (t + z) / 2, behavior: 'smooth' });
+};
+const has = () => (pn.tab === 'ac' ? pn.e : pn.t) != null;
+// ---------- partes repetidas: o que muda na primeira muda nas outras com a mesma letra. c.u = parte alterada direto, não segue mais
+let snap = null, told = new Set();
+const words = c => c.lines.flatMap((l, li) => [...l.x.matchAll(/\S+/g)].map(m => ({ w: norm(m[0]).replace(/[^a-z0-9]/g, ''), li, a: m.index, b: m.index + m[0].length })).filter(w => w.w));
+const kind = c => norm(c.n).replace(/[^a-z]+/g, ' ').replace(/\b(final|x)\b/g, '').trim();
+// linhas de S cuja letra aparece inteira em T: {linha de S: palavras de T}
+const pairs = (S, T) => { const p = words(S), q = words(T), n = p.length, m = q.length, d = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1)), hit = new Map(), out = new Map();
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) d[i][j] = p[i].w === q[j].w ? d[i + 1][j + 1] + 1 : Math.max(d[i + 1][j], d[i][j + 1]);
+  for (let i = 0, j = 0; i < n && j < m;) if (p[i].w === q[j].w) hit.set(i++, j++); else if (d[i + 1][j] >= d[i][j + 1]) i++; else j++;
+  S.lines.forEach((l, li) => { const is = p.map((w, i) => w.li === li ? i : -1).filter(i => i >= 0); if (is.length && is.every((i, k) => hit.has(i) && hit.get(i) === hit.get(is[0]) + k)) out.set(li, { s: is.map(i => p[i]), t: is.map(i => q[hit.get(i)]) }); });
+  return { out, part: n && m ? hit.size / Math.max(n, m) : 0 }; };
+const leader = (d, T) => { for (const S of d.sections) { if (S === T) return null; if ((S.m || '') !== (T.m || '') || baseOf(d, S) !== baseOf(d, T)) continue; const r = pairs(S, T); if (r.out.size && (kind(S) === kind(T) || r.part >= .8)) return { S, out: r.out }; } return null; };
+const copyRun = (l, { s, t }, T) => { const all = words(T), L = l.x.length, isLast = w => !all.some(q => q.li === w.li && q.a > w.a), next = w => all.find(q => q.li === w.li && q.a > w.a);
+  for (const li of new Set(t.map(w => w.li))) { const ws = t.filter(w => w.li === li), lo = all.some(q => q.li === li && q.a < ws[0].a) ? ws[0].a : 0, end = ws.at(-1), hi = isLast(end) ? 1e9 : next(end).a, z = T.lines[li], keep = e => { const p = Math.min(e.p, z.x.length); return p < lo || p >= hi; }; z.ev = z.ev.filter(keep); z.g = (z.g || []).filter(keep); }
+  const at = (p, o) => { p = Math.min(p, L); let k = s.findLastIndex(w => w.a <= p); if (k < 0) { k = 0; p = s[0].a; } const v = s[k], w = t[k], z = T.lines[w.li]; if (p < v.b) return [z, w.a + Math.min(p - v.a, w.b - w.a - 1), o]; return isLast(w) ? [z, z.x.length, k < s.length - 1 ? Math.max(1, o) : o] : [z, Math.min(w.b + p - v.b, next(w).a - 1), p === L ? Math.max(1, o) : o]; };
+  for (const e of l.ev) { const { p, o, ...v } = clone(e), [z, q, r] = at(p, o || 0); z.ev.push({ ...v, ...at0(q, r) }); }
+  for (const v of l.g || []) { const [z, q] = at(v.p, 0); z.g.push({ p: q, n: v.n }); } };
+const shot = d => new Map(d.sections.map(c => [c.id, { x: c.lines.map(l => l.id + l.x).join('\n'), l: c.lines.map(l => JSON.stringify([l.ev, l.g || []])) }]));
+const follow = () => { if (!draft || pref.tab !== 'musicos') { snap = null; return; }
+  const now = shot(draft), names = []; if (snap) { const ch = new Map(); for (const c of draft.sections) { const w = snap.get(c.id), n = now.get(c.id); if (w && w.x === n.x) { const li = n.l.map((v, i) => v !== w.l[i] ? i : -1).filter(i => i >= 0); if (li.length) ch.set(c, li); } }
+    if (ch.size) for (const T of draft.sections) { if (T.u) continue; const f = leader(draft, T); if (!f) continue; if (ch.has(T)) { if ([...f.out.values()].some(r => r.t.some(w => ch.get(T).includes(w.li)))) T.u = 1; continue; } const li = (ch.get(f.S) || []).filter(i => f.out.has(i)); if (li.length) { li.forEach(i => copyRun(f.S.lines[i], f.out.get(i), T)); names.push(T.n); } } }
+  snap = names.length ? shot(draft) : now; const t = [...new Set(names)].join(', '); if (t && !told.has(t)) { told.add(t); toast('Mudou também em: ' + t); } };
+const paint = () => { if (mv) return; follow(); $('.sheet').outerHTML = chords(draft); fit(); $('[data-a=undo]').disabled = !hist.length; };
+const drop = i => { find(pn.l).l.ev.splice(i, 1); for (const k of ['e', 't']) pn[k] = pn[k] === i ? null : pn[k] > i ? pn[k] - 1 : pn[k]; };
+const grid = (arr, on) => `<div class="pick chs gr">${arr.map(c => `<button data-a="put" data-v="${esc(c)}" data-on="${c === on}">${esc(c)}</button>`).join('')}</div>`;
+const COPY = '<button class="ico" data-a="cop" aria-label="Copiar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15H4.500A1.500 1.500 0 0 1 3 13.500v-9A1.500 1.500 0 0 1 4.500 3h9A1.500 1.500 0 0 1 15 4.500V5"/></svg></button>';
+const panel = () => {
+  if (cop) return `<div class="in pn"><div class="row nw cbar">${COPY.replace('"false"', '"true" data-on="true"')}<span class="g"><b>Copiar uma vez</b><small>Segure o acorde, a observação ou o ponto da linha e arraste.</small></span></div></div>`;
+  const { l, s: sc } = find(pn.l), tk = baseOf(draft, sc), f = M.field(tk), c = l.ev[pn.e]?.c, sev = f.ext.filter(x => !x.includes('/')), bs = M.bass(tk);
+  const tabs = [['ac', pn.e == null ? 'Adicionar acorde' : 'Acorde'], ['ob', 'Observação']].map(([v, t]) => `<button data-a="ptab" data-v="${v}" data-on="${pn.tab === v}" aria-pressed="${pn.tab === v}">${t}</button>`).join('');
+  const move = '<button data-a="nudge" data-v="-1">← Mover</button><button data-a="nudge" data-v="1">Mover →</button>';
+  let body, more = '';
+  if (pn.tab === 'ac') {
+    const used = [...new Set(draft.sections.flatMap(s => s.lines.flatMap(l => l.ev.map(e => e.c).filter(Boolean))))].filter(x => ![...f.tri, ...sev, ...bs].includes(x)).slice(0, 7);
+    body = `<div class="t">Simples</div>${grid(f.tri, c)}<div class="t">Com baixo invertido</div>${grid(bs, c)}<div class="t">Com sétima e nona</div>${grid(sev, c)}
+<div class="t">Outro acorde</div><div class="row nw"><input id="s-ch" class="g" autocapitalize="characters" autocomplete="off" enterkeyhint="done" aria-label="Outro acorde" placeholder="Ex.: F#m7(b5)"><button data-a="putch">Colocar</button></div>${used.length ? `<div class="mt us">${grid(used, c)}</div>` : ''}`;
+    if (pn.e != null) more = move + '<button data-a="again">Mais um acorde aqui</button>';
+  } else {
+    const r = l.ev[pn.t]?.r, rf = pn.kind === 'riff', t = l.ev[pn.t]?.t || '';
+    body = `<div class="row nw obs">${['Parada', 'Segura'].map(v => `<button data-a="quick" data-v="${v}" data-on="${!rf && t.toLowerCase() === v.toLowerCase()}">${v}</button>`).join('')}<button data-a="kind" data-on="${rf}" aria-pressed="${rf}">Riff</button><label class="fbtn">Áudio<input id="r-f" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac"></label></div>
+${rf ? `<textarea id="ob-x" data-i="obs" rows="2" spellcheck="false" autocapitalize="characters" aria-label="Notas do riff" placeholder="Notas do riff. Ex.: D E F# A">${esc(r?.x)}</textarea><p class="t">As notas mudam junto com o tom.</p>` : `<input id="ob-x" data-i="obs" maxlength="80" autocomplete="off" enterkeyhint="done" aria-label="Observação" placeholder="Escreva a observação" value="${esc(t)}">`}<div id="r-a">${audioBox()}</div>`;
+    more = rf ? `<label class="ins">Instrumento<select id="ob-i"><option value="">Qualquer um</option>${['Guitarra', 'Violão', 'Teclado', 'Baixo', 'Bateria', 'Banda toda', 'Outro'].map(o => `<option ${o === r?.i ? 'selected' : ''}>${o}</option>`).join('')}</select></label><button data-a="rifftab">Tablatura em branco</button>${r ? move : ''}` : pn.t != null ? move : '';
+  }
+  return `<div class="in pn"><div class="row nw ptop">${tabs}${COPY}<span class="g"></span>${has() ? '<button class="ico del" data-a="pdel" aria-label="Remover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>' : ''}<button class="ico" data-a="poff" aria-label="Fechar painel">✕</button></div>${pn.p >= l.x.length && pn.e == null && pn.t == null ? '<button class="sm del ldel" data-a="linedel">Excluir linha</button>' : ''}${body}${more ? pn.more ? `<div class="row mt">${more}</div>` : '<button class="plain" data-a="pmore">Mais opções</button>' : ''}</div>`;
+};
+const TABS = { Baixo: 'G|----------------|\nD|----------------|\nA|----------------|\nE|----------------|', Guitarra: 'e|----------------|\nB|----------------|\nG|----------------|\nD|----------------|\nA|----------------|\nE|----------------|' };
+const audioBox = () => { if (busy) return `<p>${busy}</p>`; const r = find(pn.l).l.ev[pn.t]?.r?.a; return r ? `<div class="row nw au1"><b class="g">Áudio: ${esc(r.name)} (${clock(r.t)})</b><button class="del" data-a="audel">Tirar</button></div>` : ''; };
+const audios = s => new Map([...(s?.sections || []).flatMap(c => c.lines), ...Object.values(s?.vs || {}).flatMap(v => [...Object.values(v.l), ...v.add.flatMap(x => x.s.lines)])].flatMap(l => l.ev.map(e => e.r?.a)).filter(Boolean).map(a => [a.id, a]));
+let added = new Map();
+const sweep = (from, to) => { if (db) for (const [k, a] of from) if (!to.has(k) && !songs.some(s => audios(s).has(k)) && !cults.some(c => c.items.some(i => i.a && audios({ vs: { a: i.a } }).has(k)))) Sound.drop(db, a).catch(() => {}); };
+const attach = async file => {
+  if (!db) return toast('Sem conexão com as músicas salvas.');
+  if (busy) return toast('Espere o áudio anterior terminar');
+  if (file.size > 60e6) return toast('Arquivo grande demais. Use um trecho menor.');
+  const run = added, lid = pn.l, pos = at0(pn.p, pn.o), was = pn.kind === 'riff' ? pn.t : null, live = () => draft && added === run; // só vale para esta edição
+  const say = t => { if (!live()) return; busy = t; if (pn && $('#r-a')) $('#r-a').innerHTML = audioBox(); };
+  say('Preparando o áudio…');
+  let e; try { e = await Sound.encode(file); } catch { say(''); return toast('Não consegui abrir esse áudio. Tente m4a, mp3 ou wav.'); }
+  say('Guardando o áudio…');
+  try {
+    const id = 'a-' + M.uid() + M.uid(), n = await Sound.save(db, e.blob, id), a = { id, n, t: e.t, name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Áudio', key: draft?.key || 'C', em: iso(new Date()) }, w = live() && find(lid);
+    if (!w) { say(''); return Sound.drop(db, a).catch(() => {}); }
+    a.key = baseOf(draft, w.s); mark(); added.set(id, a); { const o = was != null && w.l.ev[was]; if (o && o.r && o.p === pos.p && (o.o || 0) === (pos.o || 0)) w.l.ev[was] = { ...o, r: { ...o.r, a } }; else { const i = w.l.ev.push({ ...pos, r: { i: '', k: 'notas', x: '', key: a.key, a } }) - 1; if (pn?.l === lid && pn.p === pos.p && pn.o === (pos.o || 0)) { pn.kind = 'riff'; pn.tab = 'ob'; pn.t = i; } } }
+    busy = null; if (pn) render(); else paint(); toast(e.cut ? 'Áudio colocado, só os 2 primeiros minutos' : 'Áudio colocado nesta linha');
+  } catch (x) { say(''); toast(x?.code === 'quota_exceeded' ? 'O espaço de áudios encheu. Apague algum antes.' : 'O áudio não foi guardado. Veja a internet ou sua permissão.'); }
+};
+const obsText = v => { // o que se digita na observação já entra na música
+  const { l, s } = find(pn.l), on = v.trim();
+  if (pn.kind === 'riff') { const r = l.ev[pn.t]?.r || { i: '', k: 'notas', x: '', key: baseOf(draft, s) }; if (!on && !r.a) { if (pn.t != null) drop(pn.t); return; } const k = /\||-{3,}/.test(v) ? 'tab' : 'notas'; const w = { ...r, x: on ? v.replace(/\s+$/, '') : '', k, key: k === 'tab' && r.k === 'tab' && r.x ? r.key : baseOf(draft, s) }; if (pn.t == null) pn.t = l.ev.push({ ...at0(pn.p, pn.o), r: w }) - 1; else l.ev[pn.t] = { ...l.ev[pn.t], r: w }; }
+  else if (!on) { if (pn.t != null) drop(pn.t); }
+  else if (pn.t == null) pn.t = l.ev.push({ ...at0(pn.p, pn.o), t: v }) - 1; else l.ev[pn.t] = { ...l.ev[pn.t], t: v };
+};
+const ask = (t, p, a, b, attr = '') => open_(`<h3>${t}</h3><p>${p}</p><div class="row"><button data-a="shut">Voltar</button><button class="pri g" data-a="${a}" ${attr}>${b}</button></div>`);
+
+// ---------- ações ----------
+const go = h => { if (hash() !== h) location.hash = h; else render(); };
+// balão de editar: aparece ao tocar ou rolar, some depois de 3 s parado ou quando o botão do fim está na tela
+let spot = null, feT = 0;
+const lineEl = id => document.querySelector(`[data-line="${CSS.escape(id)}"],[data-ln="${CSS.escape(id)}"]`);
+const here = () => { const y = $('.bar').getBoundingClientRect().bottom, el = [...document.querySelectorAll('main [data-line],main [data-ln]')].find(e => e.getBoundingClientRect().top >= y - 2), t = el?.getBoundingClientRect().top; return el && t < innerHeight && scrollY > 40 ? { id: el.dataset.line || el.dataset.ln, top: t } : null; };
+const float = () => { const f = $('.fe'), e = $('#ed0'); clearTimeout(feT); if (!f || !e) return; const w = $('.walk')?.getBoundingClientRect().top || innerHeight, on = !scrolling && !sp && e.getBoundingClientRect().top > w - 20; f.classList.toggle('on', on); if (on) feT = setTimeout(() => $('.fe')?.classList.remove('on'), 3000); };
+addEventListener('scroll', float, { passive: true });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('dialog')) float(); });
+const begin = s => { zm = 1; dv = pref.tab === 'musicos' ? vOf(s) : ''; s = withV(s, dv); act.mute(); added = new Map(); pn = busy = null; cop = false; snap = null; told = new Set(); draft = clone(s); dh = hash(); hist = []; isNew = false; stop(); render(); scrollTo(0, 0); if (spot) { const el = lineEl(spot.id); if (el) scrollTo(0, el.getBoundingClientRect().top - spot.top); spot = null; } };
+const stop = () => { cancelAnimationFrame(scrolling); scrolling = 0; lock?.release?.().catch(() => {}); lock = null; };
+let lock = null;
+// velocidade da rolagem, em pontos por segundo, guardada no aparelho; segurar 1 segundo em "Rolar" abre o ajuste
+let sp = false;
+const SPD = 11, spd = () => `<div class="spd"><label for="sp">Velocidade da rolagem</label><input id="sp" type="range" min="3" max="45" step="1" value="${pref.sp || SPD}"><div><span>Mais lenta</span><span>Mais rápida</span></div></div>`;
+const spOff = () => { sp = false; $('.spd')?.remove(); };
+const spOn = b => { navigator.vibrate?.(12); sp = true; if (!$('.spd')) $('.bar .row').insertAdjacentHTML('afterend', spd()); $('.fe')?.classList.remove('on'); if (!scrolling) roll(); b.textContent = 'Parar'; b.dataset.on = true; };
+let rl = null;
+const rlOff = () => { if (!rl) return; clearTimeout(rl.time); rl.b.classList.remove('hold'); if (performance.now() - rl.t > TAP) eat = true; rl = null; };
+document.addEventListener('pointerdown', e => { const b = e.target.closest('[data-a=roll]'); rlOff(); if (!b) { if (sp && !e.target.closest('.spd')) spOff(); return; } if (e.button) return; b.classList.add('hold'); rl = { b, x: e.clientX, y: e.clientY, t: performance.now(), time: setTimeout(() => { b.classList.remove('hold'); spOn(b); }, HOLD) }; });
+document.addEventListener('pointermove', e => { if (rl && Math.hypot(e.clientX - rl.x, e.clientY - rl.y) > 14) rlOff(); });
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, rlOff);
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-a=roll]')) e.preventDefault(); });
+document.addEventListener('input', e => { if (e.target.id === 'sp') { pref.sp = +e.target.value; keep(); if (!scrolling) { roll(); const b = $('[data-a=roll]'); b.textContent = 'Parar'; b.dataset.on = true; } } });
+const roll = () => {
+  let t0 = 0, acc = 0;
+  const f = t => { if (t0) acc += Math.min(100, t - t0) * (pref.sp || SPD) / 1000; t0 = t; if (acc >= 1) { scrollBy(0, acc | 0); acc %= 1; }
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) { stop(); render(); return; } scrolling = requestAnimationFrame(f); };
+  scrolling = requestAnimationFrame(f);
+  navigator.wakeLock?.request('screen').then(l => lock = l).catch(() => {});
+};
+const putEv = v => { mark(); const { l } = find(pn.l); if (pn.e == null) pn.e = l.ev.push({ ...at0(pn.p, pn.o), ...v }) - 1; else l.ev[pn.e] = { ...at0(l.ev[pn.e].p, l.ev[pn.e].o), ...v }; show(); };
+const write = async s => {
+  if (!db) { toast('Sem conexão com as músicas salvas. Tente de novo.'); return false; }
+  const d = { ...clone(s), rev: M.uid() }; delete d.id;
+  try { await db.doc('songs/' + s.id).set(d); const o = clean({ ...d, id: s.id }), i = songs.findIndex(x => x.id === s.id); i < 0 ? songs.push(o) : songs[i] = o; return true; }
+  catch (e) { toast('Não salvou. Você precisa de permissão para editar, ou a internet caiu.'); return false; }
+};
+const minNow = s => { const m = inCult(s)?.m || (cid() ? '' : my(s).m) || dv; return mins.some(x => x.id === m) ? m : ''; };
+const save = async (force, who) => {
+  if (busy) return toast('Espere o áudio terminar');
+  const now = songs.find(s => s.id === draft.id);
+  if (!force && !isNew && now && now.rev !== draft.rev) return ask('Outra pessoa salvou esta música', 'Se você salvar agora, a sua versão fica no lugar da dela.', 'saveforce', 'Salvar a minha');
+  if (!isNew && !hist.length) return act.cancelok();
+  const to = !isNew && pref.tab === 'musicos' ? minNow(draft) : '', F = `data-f="${force ? 1 : ''}"`, item = inCult(draft);
+  const same = who == null && !isNew && now && JSON.stringify(draft.sections) === JSON.stringify(withV(now, dv).sections); // só mudou nome, tom original, bpm...
+  if (who == null && !same && !isNew && pref.tab === 'musicos') return open_(`<h3>Salvar para quem?</h3><div class="role"><button data-a="saveto" ${F}><b>Criar versão para ministro</b>Escolha um ou mais ministros</button><button data-a="savefor" data-v="" ${F}><b>Alterar para todos</b>Muda a música do banco</button>${item ? `<button data-a="savefor" data-v="*" ${F}><b>Alterar só neste culto</b>Ajuste rápido, some na virada da semana</button>` : ''}</div><button data-a="shut">Voltar</button>`, 'mid');
+  const trim = v => { for (const x of [...Object.values(v.l), ...v.add.flatMap(x => x.s.lines)]) x.ev = x.ev.map(e => e.t ? { ...e, t: e.t.trim() } : e); return v; }, META = ['title', 'artist', 'key', 'orig', 'bpm', 'time'];
+  if (who === '*') { const base = now || draft, v = { ...trim(takeV(draft, base)), k: base.key, x: Object.fromEntries(base.sections.flatMap(c => c.lines.map(l => [l.id, l.x]))) }, old = item?.a; let ok = false; shut();
+    await setCult(cid(), a => { ok = true; return a.map(x => x.s === draft.id ? { ...x, v: '*', a: v } : x); });
+    if (!ok || JSON.stringify(inCult(draft)?.a?.l) !== JSON.stringify(v.l)) return; pn = null; cop = false; sweep(new Map([...audios({ vs: old ? { a: old } : {} }), ...added]), new Map()); added = new Map(); draft = null; dv = ''; hist = []; pend = null; toast('Alterado só neste culto'); return render(); }
+  const list = who ? [].concat(who) : null;
+  shut(); let d = draft; pn = null; cop = false;
+  if (list || same) { d = clone(now); for (const k of META) d[k] = draft[k]; if (list) { const v = trim(takeV(draft, now)); d.vs = { ...d.vs, ...Object.fromEntries(list.map(m => [m, clone(v)])) }; } }
+  else { d = clone(draft); delete d.h; if (now) d.vs = clone(now.vs); if (dv) delete d.vs[dv]; if (to) delete d.vs[to]; syncV(d, now); }
+  if (!who && !same) for (const s of d.sections) s.lines = s.lines.map(l => ({ ...l, ev: l.ev.map(e => e.t ? { ...e, t: e.t.trim() } : e) })).filter(l => l.x.trim() || l.ev.length);
+  if (!who && !same) d.sections = d.sections.filter(s => s.lines.length);
+  if (await write(d)) { sweep(new Map([...audios(now), ...added]), audios(d)); added = new Map(); if (isNew) delete my(d).n; const fresh = isNew, p = pend; draft = null; dv = '';
+    if (same) {} else if (cid()) { const i = inCult(d), mine = list && i?.m && list.includes(i.m), show = list && !i?.m;
+      if (i && (!list || mine || show) && (i.v != null || i.a || show)) await setCult(cid(), a => a.map(x => { if (x.s !== d.id) return x; const { v, a: _, ...o } = x; return show ? { ...o, v: list[0] } : o; })); }
+    else if (!list || list.includes(my(d).m)) delete my(d).v; else if (!my(d).m) my(d).v = list[0]; keep(); isNew = false; hist = []; pend = null;
+    if (fresh && p) { await setCult(p.c, a => placed(a, d.id, p.swap), 'Salva no banco e colocada no culto'); bank = false; swap = ''; go('c-' + p.c + '--' + d.id); render(); if (cult(p.c).items.some(i => i.s === d.id)) minAsk(p.c, d.id); return; } else { if (fresh) go(d.id); toast(list ? `Versão de ${list.map(nameOf).join(' e ')} salva` : 'Salvo para voz e instrumentistas'); }
+    render(); } else render();
+};
+const placed = (a, s, old) => a.some(i => i.s === s) ? a : old && a.some(i => i.s === old) ? a.map(i => i.s === old ? { s } : i) : [...a, { s }];
+const setCult = async (c, f, msg) => {
+  if (!db) return toast('Sem conexão com as músicas salvas. Tente de novo.');
+  try { const ref = db.doc('cultos/' + c), old = (await ref.get()).data(), v = cleanC({ ...(old ? clone(old) : cult(c)), id: c }); v.items = f(v.items);
+    const { id: _, ...d } = v; await ref.set(d); const i = cults.findIndex(x => x.id === c); i < 0 ? cults.push(v) : cults[i] = v; if (msg) toast(msg); }
+  catch { toast('Não salvou. Você precisa de permissão para editar, ou a internet caiu.'); }
+  render();
+};
+const byName = (a, b) => a.n.localeCompare(b.n, 'pt');
+const secOf = b => draft.sections.findIndex(s => s.id === b.dataset.s);
+const NEXT = { min: 'back', back: 'all', all: 'min' };
+const setN = (s, n) => { const v = ((n % 12) + 12) % 12; my(s).n = v; keep(); render(); };
+
+const moveTo = (sid, to) => setCult(cid(), a => { const i = a.findIndex(x => x.s === sid); if (i >= 0) a.splice(to, 0, ...a.splice(i, 1)); return a; });
+// quem ministra: ctx.c = culto ('' quando é a música aberta no banco), ctx.s = música
+let ctx = null;
+const minAsk = (c, sid) => { ctx = { c, s: sid }; const s = songs.find(x => x.id === sid); if (!s) return; const now = c ? cult(c).items.find(i => i.s === sid)?.m : my(s).m;
+  open_(`<h3>${c ? `Quem vai ministrar “${esc(s.title)}”?` : 'Selecionar ministro'}</h3><div class="old">${mins.map(m => `<button data-a="minpick" data-v="${esc(m.id)}" data-on="${m.id === now}"><b>${esc(m.n)}</b><span ${s.mt[m.id] ? `class="tn" data-tone="${esc(m.id)}"` : ''}>${s.mt[m.id] ? 'Tom ' + esc(s.mt[m.id]) : 'Escolher o tom'}</span></button>`).join('')}</div><p>Para mudar o tom de um ministro, segure 2 segundos em cima do tom.</p>${addMin}<button style="width:100%" data-a="${now ? 'minnone' : 'shut'}">${now ? 'Tirar o ministro' : c ? 'Decidir depois' : 'Voltar'}</button><button class="plain" style="width:100%" data-a="minlist">Editar nomes</button>`); };
+const addMin = '<label>Novo ministro<span class="row"><input id="m-n" class="g" style="width:auto" maxlength="40" autocomplete="off" placeholder="Nome"><button data-a="minadd">Adicionar</button></span></label>';
+const minTone = m => { const s = songs.find(x => x.id === ctx.s); ctx.m = m; open_(`<div class="row nw mtop"><h3 class="g">Tom de ${esc(nameOf(m))} em “${esc(s.title)}”</h3>${s.mt[m] ? `<button class="bin" data-a="mintoff" aria-label="Tirar o tom e deixar em aberto">${BIN}</button>` : ''}</div>${pick(M.keys(s.key), 'minkey', s.mt[m])}<p>Fica salvo na música, para as próximas vezes. O original é ${esc(s.orig || s.key)}.${s.mt[m] ? ' A lixeira deixa o tom em aberto.' : ''}</p><div class="row"><button data-a="shut">Voltar</button>${s.mt[m] ? '' : '<button data-a="minopen">Deixar em aberto</button>'}</div>`); };
+const minList = () => open_(`<h3>Ministros</h3><div class="names">${mins.map(m => `<div class="row"><span class="g">${esc(m.n)}</span><button class="bin" data-a="mindel" data-v="${esc(m.id)}" aria-label="Apagar ${esc(m.n)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button></div>`).join('') || '<p>Nenhum nome ainda.</p>'}</div>${addMin}<button style="width:100%" data-a="shut">Pronto</button>`);
+const setMin = async m => { const s = songs.find(x => x.id === ctx.s), k = m && s.mt[m], c = ctx.c; shut();
+  if (!c) { const p = my(s); p.m = m; delete p.v; p.n = k ? M.dist(s.key, k) : 0; keep(); return render(); }
+  const p = pref.songs[c + '/' + s.id]; if (p) { delete p.n; keep(); }
+  await setCult(c, a => a.map(i => i.s === s.id ? { s: i.s, ...(m && { m }), ...(i.a && { a: i.a, ...(i.v === '*' && { v: '*' }) }) } : i), m ? `${nameOf(m)} ministra, ${k ? 'tom ' + k : 'tom em aberto'}` : 'Sem ministro definido'); };
+// ---------- grade dos cultos ----------
+// gr: mudança em andamento. t = add | mod | del; k, w, h = culto; nw, nh = dia e horário novos; when = now | next | id do culto (ou data, ao adicionar)
+let gr = null;
+const monNow = () => iso(week().a), dm = d => noon(d).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' }), wk = f => (f.w + 6) % 7;
+const gName = (f, m = monNow()) => svc(plus(m, wk(f)), f.h, gridOn(m).some(x => x.k === f.k) ? gridOn(m) : [...gridOn(m), f]) + ', ' + hour(f);
+const rowsG = () => { const m = monNow(), a = gridOn(m), b = gridOn(plus(m, 7)); return [...a.map(f => { const n = b.find(x => x.k === f.k); return { ...f, note: !n ? 'Sai na próxima semana' : n.w !== f.w || n.h !== f.h ? 'Na próxima semana: ' + gName(n, plus(m, 7)) : '' }; }), ...b.filter(f => !a.some(x => x.k === f.k)).map(f => ({ ...f, note: 'Entra na próxima semana' }))].sort((x, y) => wk(x) - wk(y) || (x.h < y.h ? -1 : 1)); };
+const gradeDlg = () => { const m = monNow(), undo = (v, t) => `<div class="row"><span class="g">${esc(t)}</span><button data-a="grundo" data-v="${esc(v)}">Desfazer</button></div>`;
+  const once = [...Object.keys(grade.off).filter(c => c >= m && gridOn(c.slice(0, 10)).some(f => f.k === c.slice(11))).map(c => [c, undo('off|' + c, `Sem culto: ${cult(c).o}, ${dm(cult(c).d)}`)]), ...cults.filter(c => !/-e-/.test(c.id) && c.id >= m && live(c)).filter(c => { const f = gridOn(c.id.slice(0, 10)).find(x => x.k === c.id.slice(11)); return c.d !== c.id.slice(0, 10) || c.h !== f.h; }).map(c => [c.id, undo('mod|' + c.id, `Só uma vez: ${c.o}, ${dm(c.d)}, ${hour(c)}`)])].sort((x, y) => x[0] < y[0] ? -1 : 1).map(x => x[1]);
+  const later = grade.v.filter(x => x.from > m).map(x => undo('v|' + x.from, `Grade nova a partir de ${dm(x.from)}`));
+  open_(`<h3>Alterar grade</h3><p>Toque num culto para mudar ou tirar.</p><div class="old gl">${rowsG().map(f => `<button data-a="grsvc" data-v="${esc(f.k)}"><b>${esc(gName(f, gridOn(m).some(x => x.k === f.k) ? m : plus(m, 7)))}</b>${f.note ? `<span>${esc(f.note)}</span>` : ''}</button>`).join('')}</div><button class="pri" style="width:100%" data-a="gradd">Adicionar culto</button>${once.length || later.length ? `<div class="names" style="margin-top:14px">${[...later, ...once].join('')}</div>` : ''}<button style="width:100%;margin-top:8px" data-a="shut">Pronto</button>`); };
+const gForm = t => open_(`<h3>${esc(t)}</h3><label>Dia<select id="g-w">${[1, 2, 3, 4, 5, 6, 0].map(w => `<option value="${w}" ${w === gr.w ? 'selected' : ''}>${DAYS[w]}</option>`).join('')}</select></label><label>Horário<input id="g-h" type="time" value="${gr.h}"></label><div class="row"><button data-a="grade">Voltar</button><button class="pri g" data-a="grform">Continuar</button></div>`);
+const gKind = () => open_(`<h3>É fixo ou esporádico?</h3><div class="role"><button data-a="grfix"><b>Fixo</b>Vale para todas as semanas</button><button data-a="gronce"><b>Esporádico</b>Vale só uma vez</button></div><button data-a="grade">Cancelar</button>`, 'mid');
+// próximas datas em que a mudança pode valer uma vez só
+const datesG = () => { const m = monNow(), out = []; for (let i = 0; i < 8; i++) { const a = plus(m, 7 * i), f = gr.t === 'add' ? gr : gridOn(a).find(x => x.k === gr.k); if (!f) continue; const d = plus(a, wk(f)), c = gr.t === 'add' ? { d, h: f.h } : cult(d + '-' + gr.k); if (over(c) || gr.t !== 'add' && grade.off[c.id]) continue; out.push({ v: gr.t === 'add' ? d : c.id, d: c.d, now: !i, next: i === 1 }); } return out; };
+// culto desta semana, ainda por acontecer e com músicas, que a mudança tira da tela
+const goneG = () => { if (gr.t !== 'del') return null; const m = monNow(), f = gridOn(m).find(x => x.k === gr.k), c = f && cult(plus(m, wk(f)) + '-' + f.k); return c && (gr.when === 'now' || gr.when === c.id) && live(c) && !over(c) && c.items.length ? c : null; };
+const NOPE = 'Não salvou. Você precisa de permissão para editar, ou a internet caiu.';
+const saveG = async f => { if (!db) { toast('Sem conexão com as músicas salvas. Tente de novo.'); return false; } try { const ref = db.doc('cultos/grade'), g = cleanG(clone((await ref.get()).data() || {})); if (f(g) === false) return false; await ref.set(clone(g)); grade = g; cults = cults.map(cleanC); return true; } catch { toast(NOPE); return false; } };
+const putC = async (c, p) => { if (!db) { toast('Sem conexão com as músicas salvas. Tente de novo.'); return false; } try { const ref = db.doc('cultos/' + c), old = (await ref.get()).data(), v = cleanC({ ...(old ? clone(old) : cult(c)), ...p, id: c }), { id: _, ...d } = v; await ref.set(d); const i = cults.findIndex(x => x.id === c); i < 0 ? cults.push(v) : cults[i] = v; return true; } catch { toast(NOPE); return false; } };
+const same_ = (l, w, h, k) => l.some(f => f.w === w && f.h === h && f.k !== k);
+const runG = async (b, to) => { b.disabled = true; const { t, k, when } = gr, m = monNow(), w = t === 'mod' ? gr.nw : gr.w, h = t === 'mod' ? gr.nh : gr.h, fixed = when === 'now' || when === 'next', gone = goneG(); let ok = false, msg = '';
+  if (gone && to) { await setCult(to, a => [...a, ...gone.items.filter(i => !a.some(x => x.s === i.s))]); if (!gone.items.every(i => cult(to).items.some(x => x.s === i.s))) { b.disabled = false; return; } }
+  const f0 = gridOn(m).find(x => x.k === k), c0 = f0 && clone(cult(plus(m, wk(f0)) + '-' + k));
+  if (fixed) { const from = when === 'now' ? m : plus(m, 7);
+    ok = await saveG(g => { const base = gridOn(from, g).map(({ k, w, h }) => ({ k, w, h }));
+      if (t !== 'del' && same_(base, w, h, k)) { toast('Já existe um culto nesse dia e horário'); return false; } if (t === 'del' && base.length < 2) { toast('A grade precisa de pelo menos um culto'); return false; }
+      // culto que volta no mesmo dia e horário recupera o lugar antigo, com as músicas
+      const nk = t === 'add' && ([...g.v.flatMap(x => x.l), ...FIXED].find(f => f.w === w && f.h === h && !g.v.some(x => x.from >= from && x.l.some(y => y.k === f.k)) && !base.some(y => y.k === f.k))?.k || 'g' + M.uid());
+      const op = l => t === 'del' ? l.filter(f => f.k !== k) : t === 'mod' ? l.map(f => f.k === k ? { k, w, h } : f) : [...l, { k: nk, w, h }];
+      const later = g.v.filter(x => x.from > from).map(x => ({ from: x.from, l: op(x.l) })); g.v = [...g.v.filter(x => x.from < from), { from, l: op(base) }, ...later]; if (nk) delete g.off[plus(from, wk({ w })) + '-' + nk]; });
+    // já nesta semana: as músicas do culto acompanham o dia novo
+    if (ok && t === 'mod' && when === 'now' && c0 && !over(c0)) { const n = plus(m, wk({ w })) + '-' + k; if (n === c0.id ? cults.some(c => c.id === n) : c0.items.length) await putC(n, { d: n.slice(0, 10), h, items: c0.items }); if (n !== c0.id && c0.items.length) await putC(c0.id, { items: [] }); }
+    msg = when === 'now' ? 'Grade alterada já nesta semana' : 'Grade alterada a partir de ' + dm(from); }
+  else if (t === 'add') { const c = `${when}-e-${M.uid()}`; ok = await putC(c, { d: when, h, o: svc(when, h), items: [] }); msg = 'Culto adicionado em ' + dm(when); }
+  else if (t === 'del') { ok = await saveG(g => { g.off[when] = 1; }); msg = 'Culto cancelado só em ' + dm(when.slice(0, 10)); }
+  else { const d = plus(monOf(when), wk({ w })); ok = await putC(when, { d, h }); msg = 'Alterado só nessa semana'; }
+  if (ok && gone && to) await setCult(gone.id, () => []);
+  b.disabled = false; if (!ok) return; gr = null; render(); gradeDlg(); toast(msg); };
+const roleAsk = v => open_(`<h3>Voz ou instrumentista?</h3><div class="role"><button data-a="role" data-r="cantores" data-v="${esc(v)}"><b>Voz</b>Letra com ministro e back</button><button data-a="role" data-r="musicos" data-v="${esc(v)}"><b>Instrumentista</b>Letra com cifras e riffs</button></div><p>Para mudar, volte e toque no culto de novo.</p>`, 'mid');
+const act = {
+  editask: b => { spot = b?.dataset?.a === 'fe' ? here() : null; open_(`<h3>Editar letra</h3><div class="role"><button data-a="edittr"><b>Editar trechos</b>Marcar onde canta o Ministro, o Back e Todos</button><button data-a="mednew"><b>Criar medley</b>Juntar partes desta e de outras músicas</button></div>`, 'mid'); },
+  edittr: () => { shut(); act.edit(); },
+  mednew: () => { const s = cur(), key = M.move(s.key, steps(s)); shut(); stop(); act.mute(); pend = null; form = { med: { from: s.id, c: cid(), key, parts: partsOf(s, key) } }; render(); scrollTo(0, 0); },
+  medoff: () => ask('Descartar este medley?', 'As músicas do banco continuam como estão.', 'medoffok', 'Descartar'),
+  medoffok: () => { shut(); form = null; render(); scrollTo(0, 0); },
+  medout: b => { form.med.parts = form.med.parts.filter(c => c.id !== b.dataset.v); render(); },
+  medbank: () => open_(`<h3>Adicionar do banco</h3><input id="mq" type="search" placeholder="Nome ou artista" aria-label="Buscar música no banco" style="margin-bottom:12px"><div class="old">${songs.map(s => `<button data-a="medpick" data-v="${esc(s.id)}" data-q="${esc(norm(s.title + ' ' + s.artist))}"><b>${esc(s.title)}</b><small>${esc(s.artist)}</small></button>`).join('')}</div><button data-a="shut">Voltar</button>`),
+  medpick: b => { const s = songs.find(x => x.id === b.dataset.v); form.med.pick = { s: s.id, on: s.sections.map((_, i) => i) }; medBlocks(); },
+  medtog: b => { const p = form.med.pick, i = +b.dataset.v; p.w = +$('#md-w').value; p.on = p.on.includes(i) ? p.on.filter(x => x !== i) : [...p.on, i]; const y = dlg.scrollTop; medBlocks(); dlg.scrollTop = y; },
+  medadd: () => { const m = form.med, p = m.pick, s = songs.find(x => x.id === p.s), add = partsOf(s, m.key).filter((_, i) => p.on.includes(i)); if (!add.length) return toast('Escolha pelo menos uma parte'); m.parts.splice(+$('#md-w').value, 0, ...add); shut(); render(); toast(`“${s.title}” entrou no medley`); },
+  medsave: () => { const m = form.med; if (!m.parts.length) return toast('Adicione pelo menos uma parte'); open_(`<h3>Salvar medley</h3><label>Nome do medley<input id="md-t" maxlength="90" value="${esc([...new Set(m.parts.map(c => c.m))].join(' + '))}"></label><label>Ministro criador<select id="md-m"><option value="">Escolher</option>${mins.map(x => `<option value="${esc(x.id)}">${esc(x.n)}</option>`).join('')}</select></label><p>O medley entra no banco como música nova, com letra e cifras.</p><div class="row"><button data-a="shut">Voltar</button><button class="pri g" data-a="medsaveok">Salvar</button></div>`); },
+  medsaveok: async b => { const m = form.med, t = $('#md-t').value.trim(), by = $('#md-m').value, o = songs.find(x => x.id === m.from); if (!t) return toast('Escreva o nome do medley'); if (!by && mins.length) return toast('Escolha o ministro criador'); b.disabled = true;
+    const s = clean({ id: 'm-' + M.uid(), title: t, artist: by ? 'Medley de ' + nameOf(by) : 'Medley', key: m.key, bpm: o?.bpm, time: o?.time, mt: by ? { [by]: m.key } : {}, by, sections: m.parts });
+    if (!await write(s)) { b.disabled = false; return; } form = null; shut();
+    if (!m.c) { go(s.id); render(); scrollTo(0, 0); return toast('Medley salvo no banco'); }
+    render(); open_(`<h3>Medley salvo no banco</h3><p>Colocar “${esc(t)}” neste culto, no lugar de “${esc(o?.title)}”?</p><div class="row"><button data-a="shut">Deixar só no banco</button><button class="pri g" data-a="medput" data-v="${esc(s.id)}">Colocar no culto</button></div>`); },
+  medput: async b => { const c = cid(), old = id(), n = songs.find(x => x.id === b.dataset.v); shut(); await setCult(c, a => placed(a, n.id, old).map(i => i.s === n.id && n.by ? { ...i, m: n.by } : i), 'Medley colocado no culto'); if (cult(c).items.some(i => i.s === n.id)) { go('c-' + c + '--' + n.id); scrollTo(0, 0); } },
+  medkey: b => { const s = cur(), c = s.sections.find(x => x.id === b.dataset.s), k = M.move(baseOf(s, c), steps(s)); open_(`<h3>Mudar o tom a partir de “${esc(c.m)}”</h3>${M.keys(k) && `<div class="pick chs">${M.keys(k).map(x => `<button data-a="medkeyok" data-s="${esc(c.id)}" data-v="${esc(x)}" data-on="${x === k}">${esc(x)}</button>`).join('')}</div>`}<p>Vale para todos, desta parte até o fim. Se o medley mudar de tom depois, a distância continua a mesma.</p><button data-a="shut">Voltar</button>`); },
+  medkeyok: async b => { const v = draft || clone(cur()), i = v.sections.findIndex(x => x.id === b.dataset.s), n = M.dist(M.move(baseOf(v, v.sections[i]), steps(v)), b.dataset.v); shut(); if (!n) return; if (draft) { mark(); snap = null; } v.sections.slice(i).forEach(c => shiftSec(c, v.key, n, twin(v, c))); for (const o of Object.values(v.vs || {})) o.add.forEach(x => { const at = v.sections.findIndex(c => c.id === x.b); if (at < 0 || at > i) shiftSec(x.s, v.key, n); }); if (draft) return render(); if (await write(v)) toast('Tom mudado a partir daqui: ' + b.dataset.v); render(); },
+  minask: () => minAsk(cid(), cur().id),
+  minlist: () => { ctx = { ...ctx, list: 1 }; minList(); },
+  minpick: b => songs.find(x => x.id === ctx.s).mt[b.dataset.v] ? setMin(b.dataset.v) : minTone(b.dataset.v),
+  minnone: () => setMin(''), minopen: () => setMin(ctx.m),
+  // tira só o tom do ministro nesta música; a versão de cifra dele e a escolha no culto ficam
+  mintoff: async b => { const s = clone(songs.find(x => x.id === ctx.s)), m = ctx.m, { c } = ctx; b.disabled = true; delete s.mt[m]; if (!await write(s)) { b.disabled = false; return; }
+    if (!c && my(s).m === m) { my(s).n = 0; keep(); } const i = c && cult(c).items.find(i => i.s === s.id); if (i?.m === m) { const p = pref.songs[c + '/' + s.id]; if (p) { delete p.n; keep(); } if (i.k) await setCult(c, a => a.map(x => { if (x.s !== s.id) return x; const { k, ...o } = x; return o; })); }
+    render(); minAsk(c, s.id); toast(`Tom de ${nameOf(m)} ficou em aberto`); },
+  minkey: async b => { const s = clone(songs.find(x => x.id === ctx.s)), m = ctx.m; b.disabled = true; s.mt[m] = b.dataset.v; if (await write(s)) { if (!ctx.ed || (ctx.c ? cult(ctx.c).items.find(i => i.s === s.id)?.m : my(s).m) === m) return setMin(m); toast(`Tom de ${nameOf(m)} agora é ${s.mt[m]}`); render(); return minAsk(ctx.c, ctx.s); } b.disabled = false; },
+  minadd: async () => { const n = $('#m-n').value.trim(); if (!n) return toast('Escreva o nome'); if (mins.some(m => norm(m.n) === norm(n))) return toast('Esse nome já está na lista'); if (!db) return toast('Sem conexão com as músicas salvas.'); const i = 'p-' + M.uid();
+    try { await db.doc('ministros/' + i).set({ n }); if (!mins.some(m => m.id === i)) mins.push({ id: i, n }); mins.sort(byName); if (ctx.list) { minList(); render(); } else minAsk(ctx.c, ctx.s); } catch { toast('Não salvou. Veja a internet ou sua permissão.'); } },
+  mindel: b => ask(`Apagar ${esc(nameOf(b.dataset.v))}?`, 'Os tons salvos com esse nome deixam de aparecer nas músicas.', 'mindelok', 'Apagar', `data-v="${esc(b.dataset.v)}"`),
+  mindelok: async b => { const i = b.dataset.v; try { await db.doc('ministros/' + i).delete(); mins = mins.filter(m => m.id !== i); render(); minList(); } catch { toast('Não apagou. Veja a internet ou sua permissão.'); } },
+  sim: b => { pref.sim = b.dataset.v ? 1 : 0; keep(); render(); },
+  tab: b => { pn = null; pref.tab = b.dataset.v; keep(); render(); },
+  side: b => { swap = ''; q = ''; bank = b.dataset.v === 'banco'; render(); scrollTo(0, 0); },
+  // o perfil é escolhido antes de abrir o culto e vale para todas as músicas dele
+  cult: b => roleAsk(b.dataset.v),
+  enter: b => pref.cult === cid() ? act.open(b) : roleAsk(b.dataset.v),
+  role: b => { pref.tab = b.dataset.r; pref.cult = b.dataset.v.slice(2).split('--')[0]; keep(); shut(); act.open(b); },
+  nav: b => { q = ''; go(b.dataset.v); scrollTo(0, 0); },
+  sort: () => { sorting = !sorting; render(); },
+  swap: b => { swap = b.dataset.v; bank = true; q = ''; stop(); act.mute(); go('c-' + cid()); scrollTo(0, 0); },
+  noswap: () => { swap = ''; bank = false; render(); },
+  put2: async b => { const c = cid(), n = songs.find(s => s.id === b.dataset.v), o = songs.find(s => s.id === swap), w = swap; b.disabled = true; bank = false; swap = ''; q = ''; await setCult(c, a => placed(a, n.id, w), o ? `“${n.title}” entrou no lugar de “${o.title}”` : `“${n.title}” entrou no culto`); scrollTo(0, 0); if (cid() === c && cult(c).items.some(i => i.s === n.id)) minAsk(c, n.id); },
+  out: b => ask(`Tirar “${esc(titleOf({ s: b.dataset.v }))}” deste culto?`, 'A música continua no banco.', 'outok', 'Tirar', `data-v="${esc(b.dataset.v)}"`),
+  outok: b => { shut(); return setCult(cid(), a => a.filter(i => i.s !== b.dataset.v), 'Tirada do culto'); },
+  evt: () => open_(`<h3>Culto especial</h3><label>Nome<input id="e-o" maxlength="60" placeholder="Ex.: Vigília"></label><label>Data<input id="e-d" type="date" value="${iso(today())}" min="${iso(week().a)}" max="${iso(week().z)}"></label><label>Horário<input id="e-h" type="time" value="20:00"></label><div class="row"><button data-a="shut">Voltar</button><button class="pri g" data-a="evtok">Criar</button></div>`),
+  evtok: async () => { const o = $('#e-o').value.trim(), d = $('#e-d').value, h = $('#e-h').value || '20:00'; if (!o || !d) return toast('Escreva o nome e a data'); { const w = week(); if (d < iso(w.a) || d > iso(w.z)) return toast('Escolha um dia desta semana: ' + span(w)); } if (!db) return toast('Sem conexão com as músicas salvas.'); const c = `${d}-e-${M.uid()}`, v = { d, h, o, items: [] };
+    try { await db.doc('cultos/' + c).set(v); if (!cults.some(x => x.id === c)) cults.push(cleanC({ ...v, id: c })); shut(); go('c-' + c); } catch { toast('Não consegui criar. Veja a internet ou sua permissão.'); } },
+  grade: () => { gr = null; gradeDlg(); },
+  grsvc: b => { const f = rowsG().find(x => x.k === b.dataset.v); gr = { t: '', k: f.k, w: f.w, h: f.h, was: gName(f) }; open_(`<h3>${esc(gr.was)}</h3><div class="role"><button data-a="grmod"><b>Mudar dia ou horário</b></button><button data-a="grdel"><b>Tirar da lista</b>Cancelar uma vez ou tirar de vez</button></div><button data-a="grade">Voltar</button>`, 'mid'); },
+  gradd: () => { gr = { t: 'add', w: 3, h: '20:00' }; gForm('Adicionar culto'); },
+  grmod: () => { gr.t = 'mod'; gForm('Mudar ' + gr.was); },
+  grdel: () => { gr.t = 'del'; gKind(); },
+  grform: () => { const w = +$('#g-w').value, h = $('#g-h').value; if (!h) return toast('Escolha o horário'); if (gr.t === 'mod' && w === gr.w && h === gr.h) return toast('Escolha outro dia ou horário'); gr[gr.t === 'mod' ? 'nw' : 'w'] = w; gr[gr.t === 'mod' ? 'nh' : 'h'] = h; gKind(); },
+  grfix: () => open_(`<h3>A partir de quando?</h3><div class="role"><button data-a="grgo" data-v="next"><b>Da próxima semana</b>A partir de ${dm(plus(monNow(), 7))}</button><button data-a="grgo" data-v="now"><b>Já nesta semana</b>Muda a tela agora</button></div><button data-a="grade">Cancelar</button>`, 'mid'),
+  gronce: () => { const l = datesG(); open_(`<h3>Em qual dia?</h3><div class="old gl">${l.map(x => `<button data-a="grgo" data-v="${esc(x.v)}"><b>${dm(x.d)}</b><span>${x.now ? 'Nesta semana' : x.next ? 'Na próxima semana' : ''}</span></button>`).join('')}</div><button data-a="grade">Cancelar</button>`); },
+  grgo: async b => { gr.when = b.dataset.v; const c = goneG(); if (c) { const to = week().fixed.concat(week().extra).filter(x => x.id !== c.id && !over(x)); if (to.length) return open_(`<h3>Levar as músicas para qual culto?</h3><p>${esc(c.o)} tem ${c.items.length} ${c.items.length > 1 ? 'músicas' : 'música'}.</p><div class="old gl">${to.map(x => `<button data-a="grto" data-v="${esc(x.id)}"><b>${esc(x.o)}</b><span>${day(x).slice(0, 5)}, ${hour(x)}</span></button>`).join('')}</div><button data-a="grto" data-v="">Não levar</button>`); } await runG(b); },
+  grto: b => runG(b, b.dataset.v),
+  grundo: async b => { b.disabled = true; const [t, v] = b.dataset.v.split('|'); if (t === 'mod') { const f = gridOn(v.slice(0, 10)).find(x => x.k === v.slice(11)); await putC(v, { d: v.slice(0, 10), h: f.h }); } else await saveG(g => { if (t === 'off') delete g.off[v]; else g.v = g.v.filter(x => x.from !== v); }); render(); gradeDlg(); },
+  evtdel: () => ask('Apagar este culto especial?', 'As músicas continuam no banco.', 'evtdelok', 'Apagar'),
+  evtdelok: async () => { const c = cid(); shut(); try { await db.doc('cultos/' + c).delete(); cults = cults.filter(x => x.id !== c); go(''); } catch { toast('Não consegui apagar.'); } },
+  open: b => { stop(); act.mute(); bank = sorting = false; swap = ''; go(b.dataset.v); scrollTo(0, 0); }, home: () => { stop(); act.mute(); if (onAp()) { apPick = apEd = false; go(hash().replace(/\/apoio$/, '')); setTimeout(() => scrollTo(0, apY), 60); return; } if (bank && cid()) { bank = false; swap = ''; q = ''; return render(); } go(cid() ? id() ? 'c-' + cid() : '' : id() ? 'banco' : ''); scrollTo(0, 0); }, shut,
+  newq: () => { pend = cid() ? { c: cid(), swap } : null; form = { title: q.trim().replace(/^./, c => c.toUpperCase()), artist: '', raw: '' }; render(); scrollTo(0, 0); $('#f-raw').focus(); },
+  new: () => { pend = cid() ? { c: cid(), swap } : null; form = { title: '', artist: '', raw: '' }; render(); scrollTo(0, 0); }, formoff: () => { Sound.hush(); form = null; render(); },
+  tomplay: b => { const k = b.dataset.v; Sound.chord((M.isMinor(k) ? M.MIN : M.MAJ).indexOf(k), M.isMinor(k))?.catch?.(() => toast('O celular não deixou tocar. Toque de novo.')); },
+  tomuse: b => { if (form.key === b.dataset.v) delete form.key; else form.key = b.dataset.v; $('#f-tom').innerHTML = tomBox(); },
+  formok: () => {
+    if (!form.title.trim()) return toast('Escreva o nome da música');
+    const secs = M.parse(form.raw);
+    if (!secs.length) return toast('Cole a letra para continuar');
+    const all = secs.flatMap(s => s.lines.flatMap(l => l.ev.filter(e => e.c).map(e => e.c))), real = M.written(form.raw), form1 = M.shape(form.raw), key = real && form1 || real || M.detect(all);
+    secs.forEach(s => s.lines.forEach(l => { if (l.r) l.r.key = key; }));
+    secs.forEach(s => s.lines = s.lines.map(cleanL));
+    draft = { id: 'm-' + M.uid(), title: form.title.trim(), artist: form.artist.trim(), key, bpm: '', time: '', rev: '', mt: {}, vs: {}, sections: secs };
+    if (real && real !== key) { rekeyAll(draft, real); draft.orig = ''; } // cifra escrita na forma do capotraste: passa para o tom que soa
+    // tom escolhido pelo canto: letra sem cifra fica nesse tom; cifra colada em outro tom passa para ele, e o dela fica como original
+    const was = draft.key, to = form.key && (all.length ? enterKey(was, form.key) : form.key); if (to && to !== was) all.length ? rekeyAll(draft, to) : draft.key = to; Sound.hush();
+    if (all.length) pref.tab = 'musicos';
+    isNew = true; dv = ''; added = new Map(); pn = busy = null; hist = []; form = null; render(); scrollTo(0, 0); toast(all.length && to && to !== was ? `Cifra passada de ${was} para ${to}. Confira e salve` : all.length ? 'Confira as cifras e salve' : 'Confira as vozes e salve');
+  },
+  // linha lida errado: um toque troca entre letra e cifra
+  tochord: b => { mark(); const { s, i, l } = find(b.dataset.l), ev = asRow(l.x), n = s.lines[i + 1]; if (n?.x && !n.ev.some(e => e.c)) { n.ev = [...[...ev, ...l.ev].map(e => ({ ...e, p: Math.min(e.p, n.x.length) })), ...n.ev]; s.lines.splice(i, 1); } else { l.x = ''; l.g = []; l.ev = [...ev, ...l.ev].map(e => ({ ...e, p: 0 })); } render(); },
+  tolyric: b => { mark(); const { l } = find(b.dataset.l); l.x = l.ev.filter(e => !e.r).map(e => e.c || e.t).join(' '); l.ev = l.ev.filter(e => e.r); render(); },
+  me: b => { pref.me = pref.me === b.dataset.v ? '' : b.dataset.v; keep(); render(); },
+  fs: () => { const z = [16, 19, 22, 26, 31]; pref.fs = z[(z.indexOf(pref.fs) + 1) % z.length]; keep(); render(); },
+  roll: () => { sp = false; scrolling ? stop() : roll(); render(); },
+  tone: b => { const s = cur(); setN(s, steps(s) + +b.dataset.v); },
+  keys: () => { const s = cur(), k = M.move(s.key, steps(s)); open_(`<h3>Escolher o tom</h3>${pick(M.keys(s.key), 'setkey', k)}<p>${cid() ? 'O tom muda só no seu aparelho, até você fixar.' : 'O tom muda só no seu aparelho. Para mudar o de todo mundo, fixe.'}</p>${cid() ? `<button class="pri" style="width:100%;margin-bottom:8px" data-a="keycult">Usar ${k} neste culto, para todos</button>` : ''}<div class="row"><button data-a="setkey" data-v="${s.key}">Voltar ao original</button><button class="pri g" data-a="fix" ${steps(s) ? '' : 'disabled'}>${cid() ? `Fixar ${k} em todos os cultos` : `Fixar ${k} para todos`}</button></div>`); },
+  setkey: b => { const s = cur(); shut(); setN(s, M.dist(s.key, b.dataset.v)); },
+  keycult: async () => { const s = cur(), k = M.move(s.key, steps(s)); shut(); delete my(s).n; keep(); await setCult(cid(), a => a.map(i => i.s === s.id ? { ...i, k } : i), 'Tom deste culto: ' + k); },
+  fix: async () => { const s = clone(cur()), k = M.move(s.key, steps(s)); shut(); rekeyAll(s, k); if (await write(s)) { delete my(s).n; keep(); if (inCult(s)?.k || inCult(s)?.m) await setCult(cid(), a => a.map(i => i.s === s.id ? { ...i, k } : i)); toast('Tom de todos agora é ' + k); } render(); },
+  capo: () => { const s = cur(), k = steps(s); open_(`<h3>Capotraste</h3><p>O som continua em ${M.move(s.key, k)}. As cifras mudam para as formas que você toca.</p><div class="pick" style="grid-template-columns:repeat(auto-fill,minmax(92px,1fr))">${[0, 1, 2, 3, 4, 5, 6, 7].map(c => `<button style="height:58px" data-a="setcapo" data-v="${c}" data-on="${capo(s) === c}">${c ? 'Casa ' + c : 'Sem capo'}<br>${M.move(s.key, k - c)}</button>`).join('')}</div>`); },
+  setcapo: b => { my(cur()).capo = +b.dataset.v; keep(); shut(); render(); },
+  use: () => { const s = cur(); open_(`<h3>Usar em qual culto?</h3><div class="old">${(l => l.length ? l.map(c => { const h = c.items.some(i => i.s === s.id); return `<button data-a="useok" data-v="${esc(c.id)}" ${h ? 'disabled' : ''}><b>${esc(c.o)}</b>, ${day(c).slice(0, 5)}${h ? '<br>Já está neste culto' : ''}</button>`; }).join('') : '<p>Os cultos desta semana já passaram.</p>')((w => [...w.fixed, ...w.extra].filter(c => !over(c)))(week()))}</div><button data-a="shut">Voltar</button>`); },
+  useok: async b => { const s = cur(), c = b.dataset.v; shut(); await setCult(c, a => placed(a, s.id), 'Colocada em ' + cult(c).o); if (cult(c).items.some(i => i.s === s.id)) minAsk(c, s.id); },
+  edit: b => { spot = b?.dataset?.a === 'fe' ? here() : null; begin(cur()); },
+  fe: b => act[pref.tab === 'musicos' ? 'edit' : 'editask'](b),
+  cancel: () => hist.length || isNew ? ask('Descartar o que você mudou?', 'A música volta para a última versão salva.', 'cancelok', 'Descartar') : act.cancelok(),
+  cancelok: () => { shut(); sweep(added, new Map()); added = new Map(); pn = busy = null; draft = null; dv = ''; isNew = false; hist = []; render(); },
+  save: () => save(false), saveforce: () => save(true), savefor: b => save(!!b.dataset.f, b.dataset.v),
+  saveto: b => open_(`<h3>Versão de qual ministro?</h3><p>Marque um ou mais.</p><div class="old vto">${mins.map(m => `<button data-a="vtog" data-v="${esc(m.id)}" data-on="false" aria-pressed="false"><b>${esc(m.n)}</b><span>${songs.find(s => s.id === draft.id)?.vs[m.id] ? 'Troca a versão atual' : ''}</span></button>`).join('') || '<p>Nenhum ministro cadastrado.</p>'}</div><div class="row"><button data-a="save">Voltar</button><button class="pri g" data-a="saveok" data-f="${b.dataset.f}" disabled>Salvar versão</button></div>`),
+  vtog: b => { const on = b.dataset.on !== 'true'; b.dataset.on = on; b.setAttribute('aria-pressed', on); $('[data-a=saveok]').disabled = !$('.vto [data-on=true]'); },
+  saveok: b => { const l = [...document.querySelectorAll('.vto [data-on=true]')].map(x => x.dataset.v); if (l.length) save(!!b.dataset.f, l); },
+  ver: () => { const s = cur(), on = vOf(s), adj = inCult(s)?.a, l = [...(adj ? ['*'] : []), ...Object.keys(s.vs)]; open_(`<h3>Versão</h3><div class="old">${[['', 'Original', ''], ...l.map(k => [k, nameOf(k) || 'Sem nome', (k === '*' ? adj : s.vs[k]).em])].map(([k, n, em]) => `<button data-a="verpick" data-v="${esc(k)}" data-on="${k === on}" aria-pressed="${k === on}"><b>${esc(n)}</b>${/^\d{4}-\d\d-\d\d$/.test(em) ? `<span>${em.split('-').reverse().join('/')}</span>` : ''}</button>`).join('')}</div><div class="row"><button data-a="shut">Voltar</button>${on ? `<span class="g"></span><button class="del" data-a="verdel" data-v="${esc(on)}">${on === '*' ? 'Apagar ajuste' : 'Apagar versão de ' + esc(nameOf(on) || 'Sem nome')}</button>` : ''}</div>`); },
+  verpick: async b => { const s = cur(), v = b.dataset.v; shut(); act.mute(); if (!cid()) { my(s).v = v; keep(); return render(); } await setCult(cid(), a => a.map(i => i.s === s.id ? { ...i, v } : i), v === '*' ? 'Ajuste deste culto' : v ? 'Versão de ' + nameOf(v) : 'Versão original'); },
+  verdel: b => ask(b.dataset.v === '*' ? 'Apagar o ajuste deste culto?' : `Apagar a versão de ${esc(nameOf(b.dataset.v) || 'Sem nome')}?`, 'A música original e as outras versões continuam.', 'verdelok', 'Apagar', `data-v="${esc(b.dataset.v)}"`),
+  verdelok: async b => { if (b.dataset.v === '*') { const s = cur(), old = inCult(s)?.a; shut(); act.mute(); await setCult(cid(), a => a.map(x => { if (x.s !== s.id) return x; const { v, a: _, ...o } = x; return o; }), 'Ajuste apagado'); return sweep(audios({ vs: old ? { a: old } : {} }), new Map()); }
+    const o = cur(), s = clone(o); delete s.vs[b.dataset.v]; shut(); act.mute(); if (await write(s)) { sweep(audios(o), audios(s)); toast('Versão apagada'); } render(); },
+  relink: b => { const T = draft.sections.find(c => c.id === b.dataset.s), f = T && leader(draft, T); if (!f) return; mark(); delete T.u; for (const [i, r] of f.out) copyRun(f.S.lines[i], r, T); snap = null; render(); toast('Igual a “' + f.S.n + '” de novo'); },
+  undo: () => { snap = null; const h = JSON.parse(hist.pop()); draft = h.d || h; typed = ''; if (pn) { pn = h.pn || { ...pn, e: null, t: null }; show(); } else render(); },
+  who: b => { mark(); const { l } = find(b.dataset.l); l.who = NEXT[l.who]; render(); },
+  secwho: b => { mark(); const s = draft.sections[secOf(b)], w = NEXT[(s.lines.find(l => !mute1(l)) || s.lines[0])?.who || 'all']; s.lines.forEach(l => l.who = w); render(); },
+  lineadd: b => { mark(); const s = draft.sections[secOf(b)], l = M.line('', s.lines.at(-1)?.who || 'min'); s.lines.push(l); render(); $('#l-' + l.id).focus(); },
+  secadd: () => { mark(); const z = draft.sections.at(-1), s = { id: M.uid(), n: 'Nova parte', ...(z?.m && { m: z.m }), ...(z?.k && { k: z.k }), lines: [M.line()] }; draft.sections.push(s); render(); $('#n-' + s.id).select(); },
+  secup: b => { mark(); const a = draft.sections, i = secOf(b), j = a.findLastIndex((c, k) => k < i && sung(c)); if (j >= 0) a.splice(j, 0, ...a.splice(i, 1)); render(); },
+  secdup: b => { mark(); const i = secOf(b), c = clone(draft.sections[i]); c.id = M.uid(); c.lines.forEach(l => l.id = M.uid()); draft.sections.splice(i + 1, 0, c); render(); },
+  secdel: b => { mark(); draft.sections.splice(secOf(b), 1); render(); toast('Parte apagada. Toque em Desfazer para voltar.'); },
+  at: b => { if (cop) return toast('Segure e arraste para copiar'); const p = +b.dataset.p, { l } = find(b.dataset.l); sel(l.id, p, null, p >= l.x.length ? tail(l) : 0); show(); },
+  ev: b => { if (cop) return toast('Segure e arraste para copiar'); const { l } = find(b.dataset.l), i = +b.dataset.e; sel(b.dataset.l, Math.min(l.ev[i].p, l.x.length), i); show(); },
+  cop: () => { cop = !cop; render(); },
+  poff: () => { pn = null; cop = false; render(); },
+  ptab: b => { pn.tab = b.dataset.v; pn.more = false; render(); },
+  pmore: () => { pn.more = true; render(); const p = $('.pn'); p.scrollTop = p.scrollHeight; },
+  pdel: () => { mark(); drop(pn.tab === 'ac' ? pn.e : pn.t); render(); },
+  put: b => putEv({ c: b.dataset.v }),
+  putch: () => { let v = $('#s-ch').value.trim(); v = v.charAt(0).toUpperCase() + v.slice(1); M.isChord(v) ? putEv({ c: v }) : toast('Não reconheci esse acorde. Ex.: Bm7, D/F#'); },
+  again: () => { pn.e = null; if (pn.p >= find(pn.l).l.x.length) pn.o = tail(find(pn.l).l); pn.more = false; render(); toast('Agora toque no acorde que entra ao lado'); },
+  quick: b => { mark(); pn.kind = 'rec'; obsAt(); const { l } = find(pn.l), t = l.ev[pn.t]?.t.trim() || '', v = b.dataset.v; obsText(!t || /^(parada|segura)$/i.test(t) ? v : t + ', ' + v.toLowerCase()); render(); },
+  kind: () => { pn.kind = pn.kind === 'riff' ? 'rec' : 'riff'; pn.more = false; obsAt(); render(); if (!has()) $('#ob-x').focus(); },
+  // anda uma letra; no espaço entre palavras e no fim da frase, abre ou fecha o vazio
+  nudge: b => { mark(); const { l } = find(pn.l), k = pn.tab === 'ac' ? pn.e : pn.t, e = l.ev[k], L = l.x.length; let p = Math.min(e.p, L), o = e.o || 0;
+    if (+b.dataset.v > 0) o || p >= L || l.x[p] === ' ' ? o = Math.min(40, o + 1) : p++; else if (o) o = Math.max(0, o - 1); else p = Math.max(0, p - 1);
+    const { o: _, ...z } = e; l.ev[k] = { ...z, ...at0(p, o) }; pn.p = p; pn.o = o; const y = $('.pn').scrollTop; render(); $('.pn').scrollTop = y; },
+  rifftab: () => { const { l } = find(pn.l); if (l.ev[pn.t]?.r?.x) return toast('Apague as notas antes de usar a tablatura'); mark(); obsText(TABS[$('#ob-i').value === 'Baixo' ? 'Baixo' : 'Guitarra']); render(); },
+  linedel: () => { if (busy) return toast('Espere o áudio terminar'); const { s, i, l } = find(pn.l); if (draft.sections.length < 2 && s.lines.length < 2) return toast('A música precisa ter pelo menos uma linha');
+    mark(); s.lines.splice(i, 1); (draft.h ||= []).push(l.id); if (!s.lines.length) draft.sections.splice(draft.sections.indexOf(s), 1); pn = null; render(); toast('Linha excluída. Toque em Desfazer para voltar.'); },
+  audel: () => { mark(); const { l } = find(pn.l), e = l.ev[pn.t], { a: _, ...r } = e.r; if (r.x) l.ev[pn.t] = { ...e, r }; else drop(pn.t); render(); },
+  more: () => open_(`<h3>Mais opções</h3><div class="old"><button data-a="meta"><b>Dados da música</b><small>Nome, artista, tom, andamento</small></button>${pref.tab === 'musicos' ? '<button data-a="intro"><b>Adicionar introdução ou solo</b><small>Uma parte só com cifras, riff ou áudio</small></button>' : ''}</div><button data-a="shut">Voltar</button>`),
+  // ver acordes: ao ligar, pergunta o instrumento; o painel mostra só ele
+  dic: () => { if (!pref.dic) return open_('<h3>Ver acordes em qual?</h3><div class="row two2"><button data-a="dicok" data-v="teclado">Teclado</button><button data-a="dicok" data-v="violao">Violão</button></div>', 'mid'); pref.dic = ''; keep(); render(); toast('Desenho dos acordes desligado'); },
+  dicok: b => { pref.dic = b.dataset.v; keep(); shut(); render(); toast('Toque em um acorde para ver o desenho'); },
+  chd: b => { const v = b.dataset.v, k = b.dataset.k, cp = capo(cur()), vio = pref.dic === 'violao'; open_(`<h3>${esc(v)}</h3><div class="acs"><div><small>${vio ? `Violão${cp ? `, capo ${cp}` : ''}` : `Teclado${cp ? `, som de ${esc(k)}` : ''}`}</small>${vio ? Chords.guitarSvg(v) || '<p>Sem forma que caiba na mão para este acorde.</p>' : Chords.pianoSvg(k)}</div></div>`, 'acd'); },
+  apoio: () => { stop(); act.mute(); apY = scrollY; apEd = apPick = false; go(hash() + '/apoio'); setTimeout(() => scrollTo(0, 0), 0); },
+  apins: () => { act.mute(); apPick = true; apEd = false; render(); scrollTo(0, 0); },
+  apgo: b => { pref.ins = b.dataset.v; keep(); apPick = false; render(); scrollTo(0, 0); },
+  aped: () => { apEd = !apEd; render(); },
+  apadd: () => { const s = cur(); apF = { i: pref.ins, k: apF?.k || 'tab', g: partNames(s)[0], key: M.move(s.key, steps(s)) }; apForm(); },
+  apedit: b => { const x = mat(id()).it.find(x => x.id === b.dataset.v); if (!x) return; apF = { ...clone(x) }; apForm(); },
+  apk: b => { if (apF.busy) return; apRead(); apF.k = b.dataset.v; apForm(); },
+  apmod: () => { apRead(); if (apF.x?.trim()) return toast('Apague o texto antes de usar o modelo'); apF.x = TABS[apF.i === 'baixo' ? 'Baixo' : 'Guitarra']; apForm(); },
+  apok: async b => { const f = apF, s = cur(), o = apRead(), x = (f.x || '').replace(/\s+$/, ''); if (!o.g) return toast('Escreva o nome da parte'); if (f.k === 'tab' && !x.trim()) return toast('Escreva a tablatura ou as notas'); if (x.length > 20000) return toast('Texto grande demais'); if (!db) return toast('Sem conexão com as músicas salvas.');
+    b.disabled = true; try { await putMat(s.id, d => { const w = { ...o, ...(f.k === 'tab' && { x }) }, i = d.it.findIndex(y => y.id === f.id); if (i >= 0) d.it[i] = { ...d.it[i], ...w }; else d.it.push({ id: 'i-' + M.uid(), ...w }); placeG(d, s, o.g); }); apF = null; shut(); toast('Guardado no Apoio'); } catch { b.disabled = false; toast(NOPE); } },
+  apup: async b => { const g = b.dataset.v, i = pref.ins; try { await putMat(id(), d => { const L = matGroups(d, i).map(x => x.n), p = L[L.indexOf(g) - 1]; if (!p) return; d.ord = d.ord.filter(n => n !== g); d.ord.splice(d.ord.indexOf(p), 0, g); }); } catch { toast(NOPE); } },
+  apdel: b => ask('Apagar este material?', 'Apaga para todos e não dá para recuperar.', 'apdelok', 'Apagar', `data-v="${esc(b.dataset.v)}"`),
+  apdelok: async b => { let a; b.disabled = true; try { await putMat(id(), d => { a = d.it.find(x => x.id === b.dataset.v)?.a; d.it = d.it.filter(x => x.id !== b.dataset.v); }); if (!mat(id()).it.some(x => x.i === pref.ins)) { apEd = false; render(); } shut(); if (a) { act.mute(); Sound.drop(db, a).catch(() => {}); } } catch { shut(); toast(NOPE.replace('salvou', 'apagou')); } },
+  apbig: b => { const x = mat(id()).it.find(x => x.id === b.dataset.v); open_(`<div class="row nw"><b class="g">${esc(x.n || x.g)}</b><button data-a="shut">Fechar</button></div><div class="bigw"><button class="bigi" data-a="apzoom" aria-label="Aumentar ou diminuir"><img data-ph="${esc(x.id)}" alt="${esc(x.n || x.g)}"></button></div>`, 'big'); photos(); },
+  apzoom: b => { b.classList.toggle('x2'); },
+  play: async b => {
+    const w = onAp() && mat(id()).it.map(x => x.a).find(a => a?.id === b.dataset.v) || audios(view(cur())).get(b.dataset.v) || audios(cur()).get(b.dataset.v), au = $('#au'); if (!w) return; b.disabled = true;
+    try { const u = await Sound.url(db, w); if (au.src !== u) au.src = u; $('#pl-n').textContent = w.name; $('#player').hidden = false; act.slow(null, true); await au.play().catch(() => {}); }
+    catch { toast('Não consegui abrir o áudio. Veja a internet.'); }
+    b.disabled = false;
+  },
+  slow: (b, same) => { const au = $('#au'), k = $('#pl-s'); if (!same) k.dataset.on = k.dataset.on !== 'true'; const on = k.dataset.on === 'true'; k.setAttribute('aria-pressed', on); au.preservesPitch = au.webkitPreservesPitch = true; au.defaultPlaybackRate = au.playbackRate = on ? .7 : 1; },
+  loop: b => { const au = $('#au'); au.loop = !au.loop; b.dataset.on = au.loop; b.setAttribute('aria-pressed', au.loop); },
+  mute: () => { $('#au').pause(); $('#player').hidden = true; },
+  intro: () => { shut(); pref.tab = 'musicos'; mark(); const s = { id: M.uid(), n: draft.sections.some(c => /^intro/i.test(c.n)) ? 'Instrumental' : 'Intro', lines: [M.line('', 'all')] }; s.n === 'Intro' ? draft.sections.unshift(s) : draft.sections.push(s); pn = null; sel(s.lines[0].id, 0); show(); },
+  copy: b => open_(`<h3>Copiar cifras de qual parte?</h3><p>As cifras entram nas mesmas sílabas e trocam as que já estão aqui.</p><div class="row">${draft.sections.filter(s => s.id !== b.dataset.s).map(s => `<button data-a="copyok" data-s="${esc(b.dataset.s)}" data-v="${esc(s.id)}">${esc(s.n)}</button>`).join('')}</div>`),
+  copyok: b => { mark(); const to = draft.sections[secOf(b)], from = draft.sections.find(s => s.id === b.dataset.v); to.lines.forEach((l, i) => { if (from.lines[i]) l.ev = [...l.ev.filter(e => e.r), ...M.copyChords({ ...from.lines[i], ev: from.lines[i].ev.filter(e => !e.r) }, l)].map(e => e.c ? { ...e, c: M.chord(e.c, M.dist(baseOf(draft, from), baseOf(draft, to)), baseOf(draft, to)) } : e); }); shut(); render(); },
+  meta: () => open_(`<h3>Dados da música</h3><label>Nome<input id="m-title" value="${esc(draft.title)}"></label><label>Artista ou autor<input id="m-artist" value="${esc(draft.artist)}"></label><label${pref.tab === 'musicos' ? '' : ' style="display:none"'}>Tom em que as cifras estão escritas<select id="m-key">${[...M.MAJ, ...M.MIN].map(k => `<option ${k === draft.key ? 'selected' : ''}>${k}</option>`).join('')}</select></label><label>Tom original da música<select id="m-orig"><option value="">${pref.tab === 'musicos' ? 'O mesmo das cifras' : esc(draft.key)}</option>${[...M.MAJ, ...M.MIN].map(k => `<option ${k === draft.orig ? 'selected' : ''}>${k}</option>`).join('')}</select></label><label>Andamento (bpm)<input id="m-bpm" inputmode="numeric" value="${esc(draft.bpm)}"></label><label>Compasso<input id="m-time" placeholder="4/4" value="${esc(draft.time)}"></label><div class="row">${isNew ? '' : '<button class="del" data-a="songdel">Apagar música</button>'}<button class="pri g" data-a="metaok">Pronto</button></div>`),
+  metaok: () => { mark(); for (const k of ['title', 'artist', 'key', 'orig', 'bpm', 'time']) draft[k] = $('#m-' + k).value.trim(); draft.title ||= 'Sem título'; shut(); render(); },
+  songdel: () => ask('Apagar esta música para todos?', 'A letra, as cifras e os riffs somem e não dá para recuperar.', 'songdelok', 'Apagar para todos'),
+  // pelo Banco, sem abrir a edição: sai também dos cultos desta semana
+  bankdelok: async b => { const s = songs.find(x => x.id === b.dataset.v); if (!s) return shut(); if (!db) return toast('Sem conexão com as músicas salvas. Tente de novo.'); b.disabled = true;
+    try { await db.doc('songs/' + s.id).delete(); } catch { shut(); return toast(NOPE.replace('salvou', 'apagou')); }
+    songs = songs.filter(x => x.id !== s.id); sweep(audios(s), new Map()); dropMat(s.id).catch(() => {}); shut(); render(); for (const c of nowIn(s.id)) await setCult(c.id, l => l.filter(i => i.s !== s.id)); toast(`“${s.title}” foi apagada`); },
+  songdelok: async () => { try { await db.doc('songs/' + draft.id).delete(); dropMat(draft.id).catch(() => {}); songs = songs.filter(s => s.id !== draft.id); sweep(new Map([...audios(draft), ...added]), new Map()); shut(); draft = null; hist = []; go('banco'); render(); } catch { shut(); toast('Não consegui apagar.'); } },
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) act[b.dataset.a]?.(b); });
+
+let typed = '';
+document.addEventListener('focusin', e => { if (e.target.dataset?.i) typed = ''; });
+document.addEventListener('input', e => {
+  const t = e.target, k = t.dataset?.i;
+  if (t.id === 'q') { q = t.value; $('.songs').innerHTML = rows(); }
+  if (k === 'form') { form[t.id.slice(2)] = t.value; if (t.id === 'f-title') $('#f-web').innerHTML = t.value.trim() ? web(t.value) : ''; }
+  if ((k === 'line' || k === 'sec' || k === 'obs') && typed !== t.id) { typed = t.id; mark(); $('[data-a=undo]').disabled = false; }
+  if (k === 'obs') { obsText(t.value); paint(); }
+  if (k === 'sec') draft.sections[secOf(t)].n = t.value;
+  if (k === 'line') { const { l } = find(t.dataset.l); typed2.add(l.id); l.ev = M.reanchor(l.ev, l.x, t.value); l.g = M.reanchor(l.g || [], l.x, t.value); l.x = t.value; }
+});
+const focus = (l, p) => { const i = $('#l-' + l.id); i.focus(); i.setSelectionRange(p, p); };
+const split = (t, extra) => {
+  mark(); typed2.add(t.dataset.l); const { s, i, l } = find(t.dataset.l), a = t.selectionStart, z = t.selectionEnd, x = l.x;
+  const parts = extra || ['', ''], first = x.slice(0, a) + parts[0], last = parts.at(-1) + x.slice(z);
+  const tail = M.line(last, l.who, l.ev.filter(e => e.p >= z && e.p > 0).map(e => ({ ...e, p: e.p - z + parts.at(-1).length })));
+  l.ev = l.ev.filter(e => !(e.p >= z && e.p > 0)).map(e => ({ ...e, p: Math.min(e.p, first.length) })); l.g = (l.g || []).filter(v => v.p < first.length); l.x = first;
+  s.lines.splice(i + 1, 0, ...parts.slice(1, -1).map(p => M.line(p, l.who)), tail); render(); focus(tail, parts.at(-1).length);
+};
+// arrastar, sempre depois de segurar 1 segundo. how: 'item' (acorde, recado, riff), 'row' (todas as cifras da linha) ou 'word' (abre espaço na letra)
+const HOLD = 1000, TAP = 450; // toque de até TAP abre o painel; daí até HOLD, nada; depois, só arrasta
+const lineAt = y => { let cl = null, best = 1e9; for (const c of document.querySelectorAll('.ed .cl')) { const r = c.getBoundingClientRect(), d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0; if (d < best) { best = d; cl = c; } } return cl; };
+// posição livre mais perto de (x, y) na linha
+const target = (x, y, cl = lineAt(y)) => {
+  if (!cl) return null;
+  const lid = cl.dataset.line, L = find(lid).l.x.length, segs = [...cl.querySelectorAll('.s')].map(s => ({ s, r: s.getBoundingClientRect() }));
+  const far = r => y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0, near = Math.min(...segs.map(s => far(s.r))), row = segs.filter(s => far(s.r) <= near + 1);
+  const out = (p, o, left, r) => ({ lid, cl, p, o: Math.max(0, Math.min(40, o)), left, top: r.top, bottom: r.bottom });
+  let pick = null, d = 1e9;
+  for (const { s, r } of row) {
+    if (s.dataset.g != null) { const p = +s.dataset.g, o = Math.round((x - r.left) / mv.ch); if (x >= r.left - mv.ch / 2 && (p === L || x <= r.right)) return out(p, p === L ? o : Math.max(.2, Math.round((x - r.left) / mv.ch * 2) / 2), r.left + Math.max(0, o) * mv.ch, r); continue; }
+    const b = s.lastElementChild, t = b.firstChild, p = +b.dataset.p; if (!t) continue; const q = document.createRange();
+    for (let i = 0; i < t.length; i++) { q.setStart(t, i); q.setEnd(t, i + 1); const c = q.getBoundingClientRect(), space = t.data[i] === ' ', e = Math.abs(c.left - x); if (space && mv.how === 'row') continue; if (e < d) { d = e; pick = out(p + i, space ? 1 : 0, c.left, r); } }
+  }
+  const last = row.at(-1); // fim de uma linha que quebrou na tela: o vazio abre depois da última palavra dela
+  if (last && last.s.dataset.g == null && x > last.r.right) { const b = last.s.lastElementChild, t = b.textContent, k = t.trimEnd().length; return out(+b.dataset.p + k, Math.max(1, Math.round((x - last.r.right) / mv.ch) + 1), x, last.r); }
+  return pick;
+};
+const mvStart = () => { const m = mv, { b } = m, r = b.getBoundingClientRect(), cl = m.cl = b.closest('.cl'), u = document.createElement('span'); u.style.cssText = 'position:absolute;width:20ch;visibility:hidden'; cl.append(u); m.ch = u.getBoundingClientRect().width / 20; u.remove();
+  m.w.classList.remove('hold'); m.on = true; m.top = scrollY; navigator.vibrate?.(12); document.body.classList.add('moving');
+  if (m.how === 'word') { m.w.classList.add('lift'); const q = m.w.previousElementSibling || m.w.parentElement.matches('.wg') && m.w.parentElement.previousElementSibling; m.gap = q && q.matches(`.gap[data-g="${m.w.dataset.w}"]`) ? q : null; m.n = m.n0 = m.gap ? Math.round(m.gap.getBoundingClientRect().width / m.ch) : 0; }
+  else { m.g = document.createElement('div'); m.g.className = 'ghosts'; const top = cl.getBoundingClientRect().top;
+    m.its = (m.how === 'row' ? [...cl.querySelectorAll('.c .mv')] : [b]).map(el => { const q = el.getBoundingClientRect(), g = el.cloneNode(true); g.className = 'ghost'; g.style.cssText = `left:${q.left}px;top:${m.how === 'row' ? q.top - 4 : q.top - 46}px`; m.g.append(g); if (!cop) el.classList.add('from'); return { i: +el.dataset.e, left: q.left, right: q.right, y: q.top + q.height / 2 - top }; });
+    document.body.append(m.g); if (m.how === 'item') { m.bar = document.createElement('div'); m.bar.className = 'drop'; document.body.append(m.bar); } }
+  mvTo(); const loop = () => { if (mv !== m) return; const t = $('.bar').getBoundingClientRect().bottom + 45, z = $('.dock').getBoundingClientRect().top - 45, v = m.how === 'word' ? 0 : m.y < t && m.y < m.y0 + 4 ? -6 : m.y > z && m.y > m.y0 - 4 ? 6 : 0; const zb = $('.zi'), hx = !zb || !m.far || m.how === 'word' || m.op ? 0 : m.x < 36 ? -6 : m.x > innerWidth - 36 ? 6 : 0; if (hx) zb.scrollLeft += hx; if (v && m.far) scrollBy(0, v); if (v && m.far || hx) mvTo(); requestAnimationFrame(loop); }; loop(); };
+// abaixar a cifra até a letra e parar entre duas letras abre a palavra ali; a abertura acompanha o dedo
+const shutOpen = m => { clearTimeout(m.dw); m.cand = null; if (!m.op) return; const p = m.op.el.parentNode; m.op.el.remove(); p.normalize(); m.op = null; };
+const OPEN = 2000; // 1 s parado no mesmo lugar + 1 s com o card enchendo (animação lup no index.html)
+// a palavra grande ao lado do dedo, com o ponto do corte
+const lupa = (m, X, p, cut) => {
+  if (X == null) { m.lp?.remove(); m.lp = null; m.lk = ''; return; }
+  let s = p, z = p; while (s > 0 && X[s - 1] !== ' ') s--; while (z < X.length && X[z] !== ' ') z++; if (s === z) return lupa(m);
+  const n = m.op?.n, k = [s, p, cut, n].join(); if (!m.lp) { m.lp = document.createElement('div'); document.body.append(m.lp); }
+  const g = m.g.firstChild.getBoundingClientRect(), W = innerWidth, R = W - g.right > g.left, room = (R ? W - g.right : g.left) - 22;
+  if (n && m.lk && m.lp.matches('.go')) { m.lk = k; m.lp.querySelector('u').style.width = Math.min(n, 9) * .3 + 'em'; }
+  else if (k !== m.lk) { m.lk = k; const el = m.lp.cloneNode(); el.className = 'lupa' + (n ? ' go' : cut ? ' wait' : ''); el.innerHTML = cut ? `${esc(X.slice(s, p))}<u${n ? ` class="ab" style="width:${Math.min(n, 9) * .3}em"` : ''}></u><s>${esc(X.slice(p, z))}</s><small>${n ? 'Dividida. Arraste para o lado' : 'Segure para dividir'}</small>` : esc(X.slice(s, z)); m.lp.replaceWith(el); m.lp = el; }
+  const el = m.lp; el.style.fontSize = '34px'; const w0 = el.offsetWidth; if (w0 > room) el.style.fontSize = Math.max(22, Math.floor(34 * (room - 32) / (w0 - 32))) + 'px';
+  const w = el.offsetWidth, hh = el.offsetHeight, fits = w <= room + 2, top = $('.bar').getBoundingClientRect().bottom + 4;
+  el.style.left = Math.max(6, Math.min(W - w - 6, R ? g.right + 14 : g.left - 14 - w)) + 'px'; el.style.top = Math.max(top, fits ? g.bottom - hh : g.top - hh - 10) + 'px'; };
+const opening = m => { const { x, y, op } = m;
+  if (op) { const d = scrollY - op.sy; if (y > op.top - d - 8 && y < op.bot - d + 14) { op.n = Math.max(1, Math.min(40, 2 + Math.round((x - op.x) / m.ch))); op.el.style.width = op.n + 'ch'; lupa(m, op.X, op.p, true); return true; } shutOpen(m); }
+  let c = null, near = null; const cl = lineAt(y), inGap = [...cl?.querySelectorAll('.gap.wide0') || []].some(g => { const r = g.getBoundingClientRect(); return x > r.left && x < r.right && y > r.top && y < r.bottom; });
+  if (!inGap) for (const b of cl?.querySelectorAll('[data-a=at]:not(.end)') || []) { const r = b.getBoundingClientRect(); if (y < r.top + 4 || y > r.bottom || x < r.left - m.ch || x > r.right + m.ch) continue; const t = b.firstChild, X = find(b.dataset.l).l.x, q = document.createRange();
+    for (let i = 0; i < t.length; i++) { const p = +b.dataset.p + i; if (X[p] === ' ') continue; q.setStart(t, i); q.setEnd(t, i + 1); const z = q.getBoundingClientRect(), e = Math.abs(z.left - x), f = x < z.left ? z.left - x : Math.max(0, x - z.right); if (!near || f < near.f) near = { f, p, X }; if (!p || X[p - 1] === ' ' || !i && b.closest('.w').dataset.w == p) continue; if (e < m.ch * 1.1 && (!c || e < c.e)) c = { b, i, p, e, r, X }; } }
+  if (c?.p !== m.cand?.p || c?.b !== m.cand?.b || c && Math.hypot(x - m.cx, y - m.cy) > 8) { clearTimeout(m.dw); m.cand = c; m.cx = x; m.cy = y; m.lk = ''; if (c) m.dw = setTimeout(() => { if (mv !== m || m.cand?.p !== c.p || !c.b.isConnected) return; const el = document.createElement('i'), q = document.createRange(); el.className = 'opn'; q.setStart(c.b.firstChild, c.i); q.insertNode(el); m.op = { el, X: c.X, p: c.p, lid: c.b.dataset.l, x: m.x, n: 2, top: c.r.top, bot: c.r.bottom, sy: scrollY }; m.cand = null; navigator.vibrate?.(8); mvTo(); }, OPEN); }
+  c ? lupa(m, c.X, c.p, true) : near ? lupa(m, near.X, near.p) : lupa(m);
+  return false; };
+const mvTo = () => { const m = mv, dx = m.x - m.x0, dy = m.y - m.y0; if (Math.hypot(dx, dy) > 6) m.far = true;
+  if (m.how === 'word') { m.n = Math.max(0, Math.min(40, Math.round(m.n0 + dx / m.ch))); if (m.gap) { m.gap.classList.add('wide0'); m.gap.style.width = m.n + 'ch'; } else m.w.style.marginLeft = m.n + 'ch'; return; }
+  const cl = lineAt(m.y), over = m.how === 'row' && cl !== m.cl; m.dx = over && Math.abs(dx) < 26 ? 0 : dx;
+  if (m.how === 'row') { const r = m.cl.getBoundingClientRect(), lo = Math.min(0, r.left + 26 - Math.min(...m.its.map(x => x.left))), hi = Math.max(0, r.right - 32 - Math.max(...m.its.map(x => x.right))); m.dx = Math.max(lo, Math.min(hi, m.dx)); }
+  if (m.how === 'item') m.g.style.transform = `translate(${dx}px,${dy}px)`;
+  if (m.how === 'item' && m.b.closest('.c') && opening(m)) { m.bar.style.display = 'none'; return; }
+  m.to = m.how === 'row' ? { cl } : target(m.its[0].left + dx, m.y, cl);
+  m.g.style.transform = `translate(${m.dx}px,${dy}px)`;
+  document.querySelectorAll('.cl.over').forEach(c => c !== m.to?.cl && c.classList.remove('over')); if (!m.to) return; m.to.cl.classList.add('over');
+  if (m.bar) m.bar.style.cssText = `left:${m.to.left}px;top:${m.to.top}px;height:${m.to.bottom - m.to.top}px`; };
+// os acordes que já estão no fim da frase guardam a distância que se vê, para não escorregarem
+const freeze = (l, cl) => { const g = cl && cl.querySelector(`.gap[data-g="${l.x.length}"]`); if (!g) return; const x0 = g.getBoundingClientRect().left; g.querySelectorAll('[data-a=ev]').forEach(b => { const i = +b.dataset.e, o = Math.round((b.getBoundingClientRect().left - x0) / mv.ch); l.ev[i] = { ...l.ev[i], p: l.x.length, o }; }); };
+// devolve true quando algo mudou
+const dropIt = m => {
+  const a = draft && find(m.cl.dataset.line); if (!a) return false;
+  if (m.how === 'word') { if (m.n === m.n0) return false; const p = +m.w.dataset.w; mark(); a.l.g = [...(a.l.g || []).filter(v => v.p !== p), ...(m.n ? [{ p, n: m.n }] : [])]; a.l.ev = a.l.ev.map(e => { if (e.p !== p || !e.o) return e; const { o, ...v } = e; return { ...v, ...at0(p, Math.min(o, m.n)) }; }); hit = a.l.id; return true; }
+  if (m.op) { const { p, n, lid } = m.op, z = find(lid), i = m.its[0].i; mark(); const { p: _, o: __, ...v } = clone(a.l.ev[i]), w = { ...v, ...at0(p, Math.max(.2, Math.round(n - m.b.offsetWidth / m.ch) / 2)) };
+    if (cop) z.l.ev.push(w); else if (a.l === z.l) a.l.ev[i] = w; else { a.l.ev.splice(i, 1); z.l.ev.push(w); } z.l.g = [...(z.l.g || []).filter(v => v.p !== p), { p, n }]; hit = z.l.id; return true; }
+  const t = m.to, z = t && find(t.cl.dataset.line); if (!z) return false;
+  if (m.how === 'row') {
+    if (z.l === a.l && !cop && Math.abs(m.dx) < 4) return false;
+    if (z.l === a.l && cop) { toast('Solte em outra linha para copiar'); return false; }
+    const r = t.cl.getBoundingClientRect(), seen = new Map(), to = m.its.map(x => { const q = target(x.left + m.dx, r.top + Math.min(x.y, r.height - 6), t.cl), e = a.l.ev[x.i], at = q.p >= z.l.x.length || q.o; let o = q.o; if (at) { o = Math.max(o, seen.get(q.p) ?? 0); seen.set(q.p, o + wide(e)); } const { p: _, o: __, ...v } = clone(e); return { ...v, ...at0(q.p, o) }; });
+    mark(); if (z.l !== a.l && !cop) a.l.ev = a.l.ev.filter(e => !e.c); z.l.ev = [...z.l.ev.filter(e => !e.c), ...to]; hit = z.l.id; return true;
+  }
+  const i = m.its[0].i; mark(); if (t.p >= z.l.x.length) freeze(z.l, t.cl); if (a.l !== z.l && !cop) freeze(a.l, m.cl);
+  const { p, o, ...v } = clone(a.l.ev[i]), w = { ...v, ...at0(t.p, t.o) }; if (w.r?.k === 'notas') w.r.key = baseOf(draft, z.s);
+  if (cop) z.l.ev.push(w); else if (a.l === z.l) a.l.ev[i] = w; else { a.l.ev.splice(i, 1); z.l.ev.push(w); }
+  hit = z.l.id; return true; };
+const mvEnd = ok => { const m = mv; if (!m) return; clearTimeout(m.time); m.w.classList.remove('hold'); if (performance.now() - m.t > TAP) eat = true; if (!m.on) { mv = null; return; }
+  const done = ok && m.far && dropIt(m); if (done) { if (cop && m.how !== 'word') toast('Copiado'); if (m.how !== 'word') cop = false; pn = cop ? pn : null; }
+  shutOpen(m); lupa(m); m.g?.remove(); m.bar?.remove(); document.body.classList.remove('moving'); mv = null; const y = scrollY; render(); scrollTo(0, y); hit = ''; };
+// eat: o clique que o celular manda no fim de um toque demorado ou de um arrasto é ignorado. Só o toque rápido vale como toque
+let eat = false, tone = null, tap = null;
+document.addEventListener('click', e => { const twice = tap && e.target.closest('.pn') && performance.now() - tap.t < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30; if (eat || twice) { eat = false; e.stopPropagation(); e.preventDefault(); return; }
+  if (e.target.closest('.ed [data-a=ev],.ed [data-a=at]') && e.detail) tap = { t: performance.now(), x: e.clientX, y: e.clientY }; }, true);
+document.addEventListener('pointerdown', () => { eat = false; }, true);
+// excluir pelo Banco: gesto escondido de propósito, sem aviso na tela. Segurar 4 segundos; o laranja só aparece no 4º
+const nowIn = sid => { const w = week(); return [...w.fixed, ...w.extra].filter(c => !over(c) && c.items.some(i => i.s === sid)); };
+const bankDel = sid => { const s = songs.find(x => x.id === sid); if (!s || cid()) return; const l = nowIn(sid).map(c => c.o); ask(`Excluir “${esc(s.title)}”?`, `${l.length ? `Ela está em ${esc(l.join(' e '))} desta semana e sai de lá também. ` : ''}Apaga para todos, com as versões, os áudios e o Apoio. Não dá para desfazer.`, 'bankdelok', 'Excluir', `data-v="${esc(sid)}"`); };
+let bk = null;
+const bkOff = () => { if (!bk) return; clearTimeout(bk.time); document.querySelectorAll('.hold.four').forEach(x => x.classList.remove('hold', 'four')); if (performance.now() - bk.t > TAP) eat = true; bk = null; };
+document.addEventListener('pointerdown', e => { const b = e.target.closest('.songs [data-a=open]'); bkOff(); if (!b || e.button) return; b.classList.add('hold', 'four'); bk = { x: e.clientX, y: e.clientY, t: performance.now(), time: setTimeout(() => { navigator.vibrate?.(12); bankDel(b.dataset.v); }, 4000) }; });
+document.addEventListener('pointermove', e => { if (bk && Math.hypot(e.clientX - bk.x, e.clientY - bk.y) > 12) bkOff(); });
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, bkOff);
+document.addEventListener('contextmenu', e => { if (e.target.closest('.songs')) e.preventDefault(); });
+// segurar 2 segundos em cima do tom do ministro abre a troca
+const toneOff = () => { if (!tone) return; clearTimeout(tone.time); tone.el.classList.remove('hold', 'two'); if (performance.now() - tone.t > TAP) eat = true; tone = null; };
+document.addEventListener('pointerdown', e => { const el = e.target.closest('[data-tone]'); toneOff(); if (!el || e.button) return; el.classList.add('hold', 'two'); tone = { el, x: e.clientX, y: e.clientY, t: performance.now(), time: setTimeout(() => { navigator.vibrate?.(12); ctx.ed = 1; minTone(el.dataset.tone); }, 2000) }; });
+document.addEventListener('pointermove', e => { if (tone && Math.hypot(e.clientX - tone.x, e.clientY - tone.y) > 12) toneOff(); });
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, toneOff);
+document.addEventListener('pointerdown', e => { if (mv || e.button || !e.target.closest('.ed')) return; const b = e.target.closest('.mv,.grab,.w [data-a=at]'); if (!b) return; const how = b.matches('.mv') ? 'item' : b.matches('.grab') ? 'row' : 'word', w = how === 'word' ? b.closest('.w') : b;
+  mv = { b, w, how, t: performance.now(), id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; w.classList.add('hold'); mv.time = setTimeout(mvStart, HOLD); });
+document.addEventListener('pointermove', e => { if (!mv || e.pointerId !== mv.id) return; mv.x = e.clientX; mv.y = e.clientY; if (mv.on) { e.preventDefault(); mvTo(); } else if (Math.hypot(mv.x - mv.x0, mv.y - mv.y0) > 12) mvEnd(false); });
+document.addEventListener('pointerup', e => { if (mv && e.pointerId === mv.id) mvEnd(true); });
+document.addEventListener('pointercancel', e => { if (mv && e.pointerId === mv.id) mvEnd(false); });
+// organizar: segurar a música e arrastar (na alça começa na hora)
+let hold = 0, press = null;
+const dragOn = () => { const { li, y } = press, all = [...li.parentNode.children], from = all.indexOf(li);
+  drag = { li, all, from, to: from, y, top: scrollY, h: li.offsetHeight, mid: all.map(e => e.offsetTop + e.offsetHeight / 2), cy: y };
+  li.classList.add('drag'); navigator.vibrate?.(10); const loop = () => { if (!drag) return; const a = 110, b = innerHeight - 120, v = drag.cy < a ? -6 : drag.cy > b ? 6 : 0; if (v) { scrollBy(0, v); dragTo(); } requestAnimationFrame(loop); }; loop(); };
+const dragTo = () => { const d = drag, dy = d.cy - d.y + scrollY - d.top, m = d.mid[d.from] + dy; d.li.style.transform = `translateY(${dy}px)`;
+  d.to = d.mid.filter((x, i) => i !== d.from && (i < d.from ? x < m : x <= m)).length;
+  d.all.forEach((e, i) => { if (i !== d.from) e.style.transform = i > d.from && i <= d.to ? `translateY(${-d.h}px)` : i < d.from && i >= d.to ? `translateY(${d.h}px)` : ''; }); };
+const dragEnd = ok => { clearTimeout(hold); press = null; if (!drag) return; const { li, from, to } = drag; drag = null; const c = cults.find(x => x.id === cid());
+  if (form?.med) { const a = form.med.parts; if (ok) a.splice(to, 0, ...a.splice(from, 1)); return render(); }
+  if (ok && to !== from) { const sid = li.dataset.s; c?.items.splice(to, 0, ...c.items.splice(from, 1)); render(); moveTo(sid, to); } else render(); };
+document.addEventListener('input', e => { if (e.target.id === 'mq') { const v = norm(e.target.value); dlg.querySelectorAll('[data-q]').forEach(x => x.hidden = !x.dataset.q.includes(v)); } });
+document.addEventListener('pointerdown', e => { const li = e.target.closest('.sorting li'); if (!li || drag || e.button || e.target.closest('[data-a]')) return; press = { li, y: e.clientY, x: e.clientX, id: e.pointerId };
+  if (e.target.closest('.grip')) dragOn(); else hold = setTimeout(() => press && dragOn(), 230); });
+document.addEventListener('pointermove', e => { if (!press || e.pointerId !== press.id) return; if (drag) { drag.cy = e.clientY; dragTo(); } else if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 8) { clearTimeout(hold); press = null; } });
+document.addEventListener('pointerup', e => { if (press && e.pointerId === press.id) dragEnd(true); });
+document.addEventListener('pointercancel', () => dragEnd(false));
+document.addEventListener('touchmove', e => { if (drag || mv?.on) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', e => { if (e.target.closest('.sorting li,.ed')) e.preventDefault(); });
+document.addEventListener('keydown', async e => { const g = e.target.closest?.('.grip'), d = { ArrowUp: -1, ArrowDown: 1 }[e.key]; if (!g || !d) return; e.preventDefault(); const n = +g.dataset.n + d, a = form?.med ? form.med.parts : cult(cid()).items; if (!a[n]) return; if (form?.med) { a.splice(n, 0, ...a.splice(n - d, 1)); render(); } else await moveTo(a[n - d].s, n); $(`.grip[data-n="${n}"]`)?.focus(); });
+document.addEventListener('keydown', e => {
+  const t = e.target; if (t.dataset?.i !== 'line' || e.isComposing) return;
+  if (e.key === 'Enter') { e.preventDefault(); split(t); }
+  if (e.key === 'Backspace' && !t.selectionStart && !t.selectionEnd) {
+    const { s, i, l } = find(t.dataset.l), up = s.lines.slice(0, i).findLast(l => !mute1(l)); if (!up) return;
+    e.preventDefault(); mark(); const n = up.x.length; up.ev.push(...l.ev.map(v => ({ ...v, p: v.p + n }))); up.g = [...(up.g || []), ...(l.g || []).map(v => ({ ...v, p: v.p + n }))]; up.x += l.x; s.lines.splice(i, 1); render(); focus(up, n);
+  }
+});
+document.addEventListener('change', e => { if (e.target.id === 'ap-g') { apRead(); apForm(); } if (e.target.id === 'ap-f' && e.target.files[0]) apFile(e.target.files[0]); if (e.target.id === 'f-au' && e.target.files[0]) tomFind(e.target.files[0]);
+  if (e.target.id === 'r-f' && e.target.files[0]) attach(e.target.files[0]);
+  if (e.target.id === 'ob-i') { const { l, s } = find(pn.l); mark(); if (pn.t == null) pn.t = l.ev.push({ ...at0(pn.p, pn.o), r: { i: '', k: 'notas', x: '', key: baseOf(draft, s) } }) - 1; l.ev[pn.t] = { ...l.ev[pn.t], r: { ...l.ev[pn.t].r, i: e.target.value } }; paint(); } });
+document.addEventListener('keydown', e => { if (e.key !== 'Enter') return; if (e.target.matches?.('.dc')) return act.chd(e.target); if (e.target.id === 's-ch') { e.preventDefault(); act.putch(); } else if (e.target.id === 'ob-x' && e.target.tagName === 'INPUT') e.target.blur(); });
+document.addEventListener('paste', e => {
+  const t = e.target; if (t.dataset?.i !== 'line') return;
+  const x = e.clipboardData.getData('text').replace(/\r/g, '').split('\n').map(s => s.trim()).filter(Boolean);
+  if (x.length > 1) { e.preventDefault(); split(t, x); }
+});
+// a tela inicial acompanha o relógio: destaca o próximo culto e vira a semana sozinha
+// ajuste "só neste culto" de semanas passadas: sai do banco, com os áudios que eram só dele
+let tidied = false;
+const tidyOld = async () => { if (tidied || !db || !cultsOk || !songs.length) return; tidied = true; const m = today(); m.setDate(m.getDate() - (m.getDay() + 6) % 7); const mon = iso(m);
+  for (const c of cults.filter(c => c.d < mon && c.items.some(i => i.a))) try { const { id: _, ...d } = clone(c), gone = c.items.filter(i => i.a).map(i => i.a); d.items = d.items.map(({ a: _, v, ...i }) => ({ ...i, ...(v != null && v !== '*' && { v }) })); await db.doc('cultos/' + c.id).set(d); c.items = d.items; gone.forEach(g => sweep(audios({ vs: { a: g } }), new Map())); } catch { return; } };
+const weekSig = () => { const w = week(); return w.fixed.map(c => c.id + over(c)).join(); };
+let seen = weekSig();
+const tick = () => { const n = weekSig(); if (n === seen || document.hidden || hash() !== '' || draft || form || document.querySelector('dialog[open]')) return; seen = n; render(); };
+setInterval(tick, 30000); document.addEventListener('visibilitychange', tick);
+addEventListener('hashchange', () => { stop(); sp = false; drag = press = null; clearTimeout(hold); if (draft && !isNew && hash() !== dh) { if (hist.length) { location.hash = dh; toast('Salve ou descarte antes de sair'); return; } draft = null; } render(); });
+
+// ---------- início ----------
+const start = async d => {
+  if (d?.draft) { draft = d.draft; draft.vs ||= {}; dv = d.dv || ''; dh = d.dh || hash(); pend = d.pend || null; added = new Map(d.added || []); isNew = d.isNew; hist = d.hist || []; } if (d?.form) { form = d.form; pend = d.pend || null; }
+  render();
+  const late = setTimeout(() => { if (state === 'load') { state = 'off'; if (!draft && !form) render(); } }, 15000);
+  const fail = () => { clearTimeout(late); if (state !== 'ok') { state = 'off'; if (!draft && !form) render(); } };
+  try {
+    db = await window.claude?.use?.('db') ?? null;
+    if (!db) return fail();
+    db.collection('cultos').onSnapshot(snap => {
+      if (!snap.docs.length && snap.metadata?.fromCache) return;
+      cultsOk = true; grade = cleanG(clone(snap.docs.find(x => x.id === 'grade')?.data() || {})); cults = snap.docs.filter(x => x.id !== 'grade').map(x => cleanC({ ...clone(x.data()), id: x.id })); if (!draft && !form && document.activeElement?.id !== 'q') render();
+    }, fail);
+    db.collection('ministros').onSnapshot(snap => { if (!snap.docs.length && snap.metadata?.fromCache) return; mins = snap.docs.map(x => ({ id: x.id, n: String(x.data().n || '') })).filter(m => m.n).sort(byName); if (!draft && !form && document.activeElement?.id !== 'q') render(); }, () => {});
+    db.collection('materiais').onSnapshot(snap => { if (!snap.docs.length && snap.metadata?.fromCache) return; mats = new Map(snap.docs.map(x => [x.id, cleanM(clone(x.data()))])); if (onAp()) render(); }, () => {});
+    db.collection('songs').onSnapshot(snap => {
+      if (!snap.docs.length && snap.metadata?.fromCache) return;
+      clearTimeout(late); state = 'ok';
+      songs = snap.docs.map(x => clean({ ...clone(x.data()), id: x.id })).sort((a, b) => a.title.localeCompare(b.title, 'pt')); setTimeout(tidyOld, 1500);
+      if (draft || form) return;
+      const s = document.activeElement?.id === 'q'; if (s) $('.songs').innerHTML = rows(); else render();
+    }, fail);
+  } catch { fail(); }
+};
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ added: [...added], dv, dh, pend, draft, isNew, hist: hist.slice(-10), form }));
+hot?.ready ? hot.ready(start) : start(hot?.data);
+}

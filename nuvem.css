@@ -1,0 +1,7 @@
+#entrar,#importar{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px;overflow:auto;background:linear-gradient(165deg,#137390,#0e5a73 55%,#0a4459);color:#f3ede3}
+#entrar[hidden]{display:none}#entrar form,#importar form{width:100%;max-width:320px}
+#entrar svg{display:block;width:92px;height:85px;margin:0 auto 14px}#entrar h1{text-align:center;font-size:31px;letter-spacing:.05em;text-transform:uppercase;margin-bottom:32px}
+#entrar small{display:block;font-size:14px;font-weight:500;letter-spacing:.3em;margin-bottom:5px}
+#entrar button{width:100%;min-height:50px;background:#ff8a3d;color:#041c2a}#entrar [role=alert]{min-height:24px;margin:8px 0;font-weight:600}
+#entrar :focus-visible,#importar :focus-visible{outline-color:#fff}#importar h1{font-size:26px}#importar a{color:#fff;font-weight:700}
+#conta{margin:0;padding:0 16px 28px;text-align:center;font-size:13px;color:var(--dim)}#conta button{background:none;color:inherit;padding:0 4px;font-weight:600;text-decoration:underline}
