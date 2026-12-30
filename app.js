@@ -227,7 +227,7 @@ const chordLine = (s, l, base) => {
   const chip = e => { const on = pn?.l === l.id && e.i === (pn.tab === 'ob' ? pn.t : pn.e) ? ' on' : ''; if (e.r) return riff(s, l, base, e, on); const cn = e.c && M.chord(e.c, n, key), t = e.c ? `<b${!ed && pref.dic && !sx() ? ` role="button" tabindex="0" class="dc" data-a="chd" data-v="${esc(cn)}" data-k="${esc(M.chord(e.c, steps(s), M.move(base, steps(s))))}"` : ''}>${esc(cn)}</b>` : `<em>${esc(e.t)}</em>`;
     return ed ? `<button class="mv${on}" data-a="ev" data-l="${esc(l.id)}" data-e="${e.i}">${t}</button>` : t; };
   const lane = (es, gap) => gap ? es.map((e, k) => `${!k && e.o ? `<i style="width:${e.o}ch"></i>` : ''}<span style="${es[k + 1]?.o > e.o ? `width:${es[k + 1].o - e.o}ch` : ''}">${chip(e)}</span>`).join('') : es.map(chip).join('');
-  const cell = (es, gap) => { const c = es.filter(e => e.c), t = es.filter(e => !e.c); return `<span class="c${gap ? '' : ' free'}">${lane(c, gap)}</span>${t.length ? `<span class="n">${lane(t, gap)}</span>` : ''}`; };
+  const cell = (es, gap) => { const c = es.filter(e => e.c), t = es.filter(e => !e.c); return `<span class="c${gap ? '' : ' free'}">${lane(c, gap)}</span>${t.length ? `<span class="n${ed && !gap ? ' solo' : ''}">${lane(t, gap)}</span>` : ''}`; };
   const here = p => p < L ? its.filter(e => e.p === p && !e.o) : [], sel1 = p => pn?.l === l.id && pn.p === p;
   const hole = (p, es) => `<span class="s gap${G.has(p) ? ' wide0' : ''}" data-g="${p}"${G.has(p) ? ` style="width:${G.get(p)}ch"` : ''}>${cell(es, true)}${p === L ? ed ? `<button class="end${sel1(p) ? ' on' : ''}" data-a="at" data-l="${esc(l.id)}" data-p="${L}" aria-label="Adicionar depois da letra">+</button>` : x ? '<span></span>' : '' : '<span> </span>'}</span>`;
   const cuts = new Set(its.filter(e => !e.o).map(e => e.p)); if (ed) M.syllables(x).forEach(p => cuts.add(p));
@@ -240,9 +240,10 @@ const chordLine = (s, l, base) => {
   const end = its.filter(e => e.p === L); if (ed || end.length) out += hole(L, end);
   return `<div class="cl${hit === l.id ? ' hit' : ''}" data-line="${esc(l.id)}">${out}${ed && l.ev.some(e => e.c) ? '<button class="grab" aria-label="Arrastar todas as cifras desta linha"><i></i></button>' : ''}</div>`;
 };
-// zoom da edição: zm muda o tamanho da letra e das cifras; acima de 1, a folha fica mais larga que a tela e anda para os lados
+// zoom da edição: zm muda o tamanho da letra, das cifras e a largura da folha juntos, para a linha quebrar no mesmo lugar da leitura; acima de 1, a folha anda para os lados
 let zm = 1, pz = null;
-const zCss = () => `--z:${zm};--fs:${pref.fs * zm}px;width:${Math.max(1, zm) * 100}%`;
+const fine = () => matchMedia('(hover:hover) and (pointer:fine)').matches, HOWTO = () => fine() ? 'Clique e arraste para mover' : 'Segure meio segundo e arraste para mover';
+const zCss = () => `--z:${zm};--fs:${pref.fs * zm}px;width:${zm * 100}%`;
 const asRow = x => [...x.matchAll(/\S+/g)].map(m => { const c = M.bare(m[0]); return c ? { p: m.index, c } : { p: m.index, t: m[0] }; });
 const doubt = l => { if (!draft) return ''; if (!l.x) return isNew && l.ev.some(e => e.c) ? `<button class="plain fx" data-a="tolyric" data-l="${esc(l.id)}">É letra</button>` : ''; if (l.ev.some(e => e.c)) return ''; const t = asRow(l.x), c = t.filter(e => e.c); return c.length > 1 && c.length * 2 >= t.length || c.some(e => !/^(A|E|Em)$/.test(e.c)) ? `<button class="plain fx" data-a="tochord" data-l="${esc(l.id)}">É cifra</button>` : ''; };
 const mix = (s, c, i, prev, btn) => !c.m || c.m === prev?.m ? '' : `<div class="mix"><div><b>${esc(c.m)}</b><small>Tom ${esc(M.move(baseOf(s, c), steps(s) + tr()))}</small></div>${btn && i ? `<button class="sm" data-a="medkey" data-s="${esc(c.of || c.id)}">Mudar tom daqui</button>` : ''}</div>`;
@@ -277,7 +278,7 @@ const song = s => {
       ? `<button data-a="tone" data-v="-1" aria-label="Baixar meio tom">−</button><button class="key" data-a="keys" aria-label="Tom ${k}. Escolher outro"><small>Tom</small>${k}</button><button data-a="tone" data-v="1" aria-label="Subir meio tom">+</button><button data-a="capo" data-on="${!!cp}">Capo${cp ? ' ' + cp : ''}</button>`
       : ['min', 'back'].map(v => `<button data-a="me" data-v="${v}" data-on="${pref.me === v}" aria-pressed="${pref.me === v}">${SHORT[v]}</button>`).join('')}<button data-a="fs" aria-label="Mudar tamanho da letra">Aa</button><button data-a="roll" data-on="${!!scrolling}">${scrolling ? 'Parar' : 'Rolar'}</button></div>${sp ? spd() : ''}`;
   const or = s.orig || s.key, info = [s.artist, s.bpm && s.bpm + ' bpm', s.time, 'Tom original ' + or, !mus && !chip_ && k !== or && 'Hoje em ' + k, draft && mus && k !== or && 'Cifras em ' + k, mus && cp && `Capo ${cp}, formas de ${M.move(s.key, n - cp)}`].filter(Boolean).map(esc).join(' · ');
-  const hint = !draft ? '' : `<p class="hint">${mus ? isNew ? 'Se uma linha saiu trocada, toque em “É cifra” ou “É letra”.' : drum() ? 'Toque na letra para colocar uma marcação. Segure 1 segundo e arraste para mover.' : (inst() ? `Vale só para a aba ${esc(instName())}; o resto segue a Geral. ` : '') + 'Toque para mudar. Segure 1 segundo e arraste para mover; o ponto move a linha toda. Abaixe a cifra entre duas letras para abrir a palavra. Use dois dedos para o zoom.' : blk ? 'Segure e arraste para mudar a ordem, que muda também para os músicos. Toque na voz para trocar a parte inteira.' : 'Toque no nome da voz para trocar entre Ministro, Back e Todos.' + (lk() ? (boss() ? ' Para corrigir a letra, escolha a versão Original.' : '') :  ' O que ficar entre parênteses numa linha aparece como back vocal.')}</p>`;
+  const hint = !draft ? '' : `<p class="hint">${mus ? isNew ? 'Se uma linha saiu trocada, toque em “É cifra” ou “É letra”.' : drum() ? 'Toque na letra para colocar uma marcação. ' + HOWTO() + '.' : (inst() ? `Vale só para a aba ${esc(instName())}; o resto segue a Geral. ` : '') + 'Toque para mudar. ' + HOWTO() + '; o ponto move a linha toda. Abaixe a cifra entre duas letras para abrir a palavra. ' + (fine() ? 'Ctrl + roda do mouse dá zoom.' : 'Use dois dedos para o zoom.') : blk ? 'Segure e arraste para mudar a ordem, que muda também para os músicos. Toque na voz para trocar a parte inteira.' : 'Toque no nome da voz para trocar entre Ministro, Back e Todos.' + (lk() ? (boss() ? ' Para corrigir a letra, escolha a versão Original.' : '') :  ' O que ficar entre parênteses numa linha aparece como back vocal.')}</p>`;
   return top_() + `<div class="bar"><div class="in">${bar}${draft ? '' : `<button class="fe" data-a="fe" tabindex="-1"><span>${mus ? wd : 'Editar letra'}</span></button>`}</div></div><main class="in song" style="--fs:${pref.fs}px"><h2>${esc(s.title)}</h2><p class="meta">${info}</p>${draft ? '' : minBar(s)}${hint}${draft && mus && sx() ? `<div class="chk">${[['c', 'Cifras', !pref.sxc], ['o', 'Observações', !pref.sxo]].map(([v, n, on]) => `<label><input type="checkbox" data-a="saxf" data-v="${v}" ${on ? 'checked' : ''}>${n}</label>`).join('')}</div>` : ''}${mus ? chords(view(s)) : draft ? lyricEd(s) : lyrics(cut(s))}${draft ? '' : `<div class="row"><button class="sm" id="ed0" data-a="${mus ? 'edit' : 'editask'}">${mus ? wd : 'Editar letra'}</button>${mus ? `${sax || drum() ? '' : `<button class="sm" data-a="dic" data-on="${!!pref.dic}" aria-pressed="${!!pref.dic}">Ver acordes</button>`}<button class="sm" data-a="apoio">Apoio</button>` : ''}${cid() ? '' : '<span class="g"></span><button class="pri" data-a="use">Usar num culto</button>'}</div>`}</main>`
     + (draft ? `<div class="dock">${mus && pn ? panel() : ''}<div class="in row"><button data-a="undo" ${hist.length ? '' : 'disabled'}>Desfazer</button><button class="pri sv" data-a="save">Salvar</button></div></div>` : walk(s));
 };
@@ -351,34 +352,47 @@ const render = () => {
 const fit = () => {
   for (const cl of document.querySelectorAll('.sheet .cl')) {
     const box = cl.getBoundingClientRect(), its = [...cl.querySelectorAll('.n>*')];
+    // observação mais larga que a letra embaixo dela abre o mesmo espaço da leitura: lá o trecho vai até a próxima cifra, aqui é cortado por sílaba
+    if (cl.closest('.ed:not(.bat)')) for (const n of cl.querySelectorAll('.n.solo')) { const s = n.closest('.s'), k = [...n.children].filter(e => !e.matches('.rf')), w = [...n.children].reduce((a, e) => a + (e.matches('.rf') ? 0 : e.getBoundingClientRect().width), 0) + 6 * n.children.length; if (!k.length) continue;
+      let z = s, t = s.getBoundingClientRect().width; while (z.nextElementSibling?.matches('.s:not(.gap)') && !z.nextElementSibling.querySelector('.c>*,.n')) { z = z.nextElementSibling; t += z.getBoundingClientRect().width; } if (w > t) z.style.marginRight = w - t + 'px'; }
     // cifras apertadas: a seguinte anda um pouco ou sobe um degrau, sem empurrar a letra. No máximo dois andares, sempre na ordem
-    { const ed = !!cl.closest('.ed'), lim = box.right - (ed ? 30 : 0), els = [...cl.querySelectorAll(ed ? '.c .mv' : '.c b')], rows = new Map(), gap = ed ? 4 : 6;
-      for (const el of els) { const r = el.getBoundingClientRect(), k = el.closest('.s').offsetTop; if (!rows.has(k)) rows.set(k, []); rows.get(k).push({ el, x: r.left, w: r.width, h: r.height + 2 }); }
+    { const ed = !!cl.closest('.ed'), lim = box.right - (ed ? 16 : 0), els = [...cl.querySelectorAll(ed ? '.c .mv' : '.c b')], rows = new Map(), gap = 6;
+      for (const el of els) { const r = el.getBoundingClientRect(), k = el.closest('.s').offsetTop; if (!rows.has(k)) rows.set(k, []); rows.get(k).push({ el, x: r.left, w: r.width, h: (ed ? Math.max(r.height, 32 * Math.min(1, zm)) : r.height) + 2 }); }
       for (const v of rows.values()) { const end = [-1e9, -1e9]; let top = 0, last = -1e9; const hh = Math.max(...v.map(x => x.h));
-        for (const x of v) { const s = end.map(e => Math.max(0, e + gap - x.x, last - x.x)); x.lv = s[0] <= (ed ? 10 : 14) || s[0] <= s[1] + 4 ? 0 : 1; x.to = x.x + s[x.lv]; end[x.lv] = x.to + x.w; last = x.to; top = Math.max(top, x.lv); }
+        for (const x of v) { const s = end.map(e => Math.max(0, e + gap - x.x, last - x.x)); x.lv = s[0] <= 14 || s[0] <= s[1] + 4 ? 0 : 1; x.to = x.x + s[x.lv]; end[x.lv] = x.to + x.w; last = x.to; top = Math.max(top, x.lv); }
         const R = [lim, lim]; for (const x of [...v].reverse()) { x.to = Math.min(x.to, R[x.lv] - x.w); R[x.lv] = x.to - gap; }
         for (const x of v) { const d = Math.round(x.to - x.x); if (d) x.el.style.left = d + 'px'; if (x.lv) x.el.style.bottom = hh + 'px'; }
+        // área de toque: cresce até a metade do caminho para a vizinha, sem encobrir
+        if (ed) for (const lv of [0, 1]) { const q = v.filter(x => x.lv === lv), css = (x, n, d) => x.el.style.setProperty(n, Math.max(0, Math.min(16, d)) + 'px'); q.forEach((x, i) => { css(x, '--hl', i ? (x.to - q[i - 1].to - q[i - 1].w) / 2 : 16); css(x, '--hr', q[i + 1] ? (q[i + 1].to - x.to - x.w) / 2 : 16); if (top && !lv) css(x, '--ht', 6); }); }
         if (top) new Set(v.map(x => x.el.closest('.c'))).forEach(c => c.style.minHeight = 2 * hh + 'px'); } }
-    for (const r of cl.querySelectorAll('.rf')) { const b = r.firstElementChild, over = b.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 6 : 0); if (over > 0) b.style.marginLeft = -over + 'px'; }
-    if (cl.closest('.bat')) for (const x of its) { const v = x.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 6 : 0); if (v > 0) x.style.marginLeft = -v + 'px'; }
+    for (const r of cl.querySelectorAll('.rf')) { const b = r.firstElementChild, over = b.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 16 : 0); if (over > 0) b.style.marginLeft = -over + 'px'; }
+    if (cl.closest('.bat')) for (const x of its) { const v = x.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 16 : 0); if (v > 0) x.style.marginLeft = -v + 'px'; }
     if (its.length > 1) { const put = []; its.map(el => { const c = el.matches('.mv') ? el : el.querySelector('.riff,.rf>span,.mv,em') || el, r = c.getBoundingClientRect(); return { el, row: el.closest('.s').offsetTop, a: r.left, b: r.right, h: r.height + 3 }; }).sort((x, y) => x.row - y.row || x.a - y.a).forEach(x => { let up = 0; for (const y of put) if (y.row === x.row && y.b > x.a - 2 && y.a < x.b + 2) up = Math.max(up, y.up + y.h); x.up = up; put.push(x); }); put.forEach(x => { if (x.up) x.el.style.marginBottom = x.up + 'px'; }); }
     const g = cl.querySelector('.grab'); if (!g) continue;
     // o ponto fica perto da cifra da ponta, no lado com mais espaço livre
     const all = [...cl.querySelectorAll('.c .mv')], row = all[0].closest('.s').offsetTop, cs = all.filter(b => b.closest('.s').offsetTop === row).map(b => b.getBoundingClientRect()), lo = Math.min(...cs.map(r => r.left)) - box.left, hi = Math.max(...cs.map(r => r.right)) - box.left, W = box.width, left = lo > W - hi;
-    g.classList.toggle('gl', left); g.style.left = (left ? Math.max(0, lo - 46) : Math.min(W - 36, hi + 8)) + 'px'; g.style.top = Math.max(...cs.map(r => r.top)) - box.top - 2 + 'px';
+    g.classList.toggle('gl', left);
+    // linha cheia dos dois lados: o ponto vai para o maior vazio entre duas cifras
+    const o = [...cs].sort((a, b) => a.left - b.left), hole = o.slice(1).map((r, i) => ({ x: o[i].right - box.left, w: r.left - o[i].right })).sort((a, b) => b.w - a.w)[0], low = cs.reduce((a, r) => r.top > a.top ? r : a);
+    g.style.left = (Math.max(lo, W - hi) < 42 && hole?.w > 44 ? hole.x + hole.w / 2 - 18 : left ? Math.max(0, lo - 46) : Math.min(W - 36, hi + 10)) + 'px'; g.style.top = low.top + low.height / 2 - box.top - g.offsetHeight / 2 + 'px';
   }
 };
 
-const unfit = () => { for (const [q, p] of [['.mv', ['left', 'bottom']], ['.c', ['min-height']], ['.rf>*', ['margin-left']], ['.n>*', ['margin-bottom', 'margin-left']]]) for (const e of document.querySelectorAll('.sheet.ed ' + q)) p.forEach(x => e.style.removeProperty(x)); };
+const unfit = () => { for (const [q, p] of [['.mv', ['left', 'bottom', '--hl', '--hr', '--ht']], ['.c', ['min-height']], ['.s', ['margin-right']], ['.rf>*', ['margin-left']], ['.n>*', ['margin-bottom', 'margin-left']]]) for (const e of document.querySelectorAll('.sheet.ed ' + q)) p.forEach(x => e.style.removeProperty(x)); };
 // pinça: o ponto entre os dois dedos continua no lugar
-const pinch = () => { const p = pz; if (!p || !p.el.isConnected) return; p.raf = 0; let z = Math.max(.6, Math.min(2, p.z0 * p.d / p.d0)); if (Math.abs(z - 1) < .05) z = 1; z = Math.round(z * 50) / 50;
+const pinch = (p = pz) => { if (!p || !p.el.isConnected) return; p.raf = 0; let z = Math.max(.6, Math.min(2, p.z0 * p.d / p.d0)); if (Math.abs(z - 1) < .05) z = 1; z = Math.round(z * 50) / 50;
   if (z !== zm) { zm = z; unfit(); p.el.style.cssText = zCss(); p.box.classList.toggle('zi', zm > 1); fit(); }
   const r = p.cl.getBoundingClientRect(); scrollBy(0, r.top + p.fy * r.height - p.y); if (zm > 1) { const q = p.el.getBoundingClientRect(); p.box.scrollLeft += q.left + p.fx * q.width - p.x; } };
 const two = e => { const [a, b] = e.touches; return { d: Math.max(20, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; };
 document.addEventListener('touchstart', e => { const el = $('.sheet.ed'); if (e.touches.length !== 2 || !el || mv?.on || drag || dlg.open || [...e.touches].some(t => t.target.closest?.('.pn,.dock,.bar,header'))) return; if (e.cancelable) e.preventDefault(); if (mv) mvEnd(false); eat = true;
   const t = two(e), cl = lineAt(t.y), r = cl.getBoundingClientRect(), q = el.getBoundingClientRect(); pz = { ...t, d0: t.d, z0: zm, el, cl, box: $('.zb'), fy: (t.y - r.top) / r.height, fx: (t.x - q.left) / q.width }; }, { passive: false });
-document.addEventListener('touchmove', e => { if (!pz || e.touches.length < 2) return; if (e.cancelable) e.preventDefault(); Object.assign(pz, two(e)); pz.raf ||= requestAnimationFrame(pinch); }, { passive: false });
+document.addEventListener('touchmove', e => { if (!pz || e.touches.length < 2) return; if (e.cancelable) e.preventDefault(); Object.assign(pz, two(e)); pz.raf ||= requestAnimationFrame(() => pinch()); }, { passive: false });
 for (const t of ['touchend', 'touchcancel']) document.addEventListener(t, e => { if (!pz || e.touches.length > 1) return; if (pz.raf) { cancelAnimationFrame(pz.raf); pinch(); } pz = null; eat = true; });
+// no computador, Ctrl + roda do mouse faz o mesmo que a pinça
+let wz = null;
+document.addEventListener('wheel', e => { const el = $('.sheet.ed'); if (!e.ctrlKey || !el || dlg.open || e.target.closest?.('.pn,.dock')) return; e.preventDefault(); if (mv?.on || pz) return;
+  if (!wz) { const cl = lineAt(e.clientY), r = cl.getBoundingClientRect(), q = el.getBoundingClientRect(); wz = { x: e.clientX, y: e.clientY, d0: 1, d: 1, z0: zm, el, cl, box: $('.zb'), fy: (e.clientY - r.top) / r.height, fx: (e.clientX - q.left) / q.width }; }
+  clearTimeout(wz.t); wz.t = setTimeout(() => wz = null, 250); wz.d = Math.max(.6 / wz.z0, Math.min(2 / wz.z0, wz.d * Math.exp(-(e.deltaMode ? e.deltaY * 33 : e.deltaY) * .0015))); pinch(wz); }, { passive: false });
 document.addEventListener('gesturestart', e => { if ($('.sheet.ed')) e.preventDefault(); });
 
 // ---------- janelas ----------
@@ -443,20 +457,19 @@ const panel = () => {
   if (cop) return `<div class="in pn"><div class="row nw cbar">${COPY.replace('"false"', '"true" data-on="true"')}<span class="g"><b>Copiar uma vez</b><small>Segure o acorde, a observação ou o ponto da linha e arraste.</small></span></div></div>`;
   const { l, s: sc } = find(pn.l), tk = baseOf(draft, sc), f = M.field(tk), c = l.ev[pn.e]?.c, sev = f.ext.filter(x => !x.includes('/')), bs = M.bass(tk);
   const tabs = drum() ? '<b class="mk">Marcação</b>' : [['ac', pn.e == null ? 'Adicionar acorde' : 'Acorde'], ['ob', 'Observação']].filter(([v]) => v === 'ac' ? !noC() : !noO()).map(([v, t]) => `<button data-a="ptab" data-v="${v}" data-on="${pn.tab === v}" aria-pressed="${pn.tab === v}">${t}</button>`).join('');
-  const move = '<button data-a="nudge" data-v="-1">← Mover</button><button data-a="nudge" data-v="1">Mover →</button>';
   let body, more = '';
   if (pn.tab === 'ac') {
     const used = [...new Set(draft.sections.flatMap(s => s.lines.flatMap(l => l.ev.map(e => e.c).filter(Boolean))))].filter(x => ![...f.tri, ...sev, ...bs].includes(x)).slice(0, 7);
     body = `<div class="t">Simples</div>${grid(f.tri, c)}<div class="t">Com baixo invertido</div>${grid(bs, c)}<div class="t">Com sétima e nona</div>${grid(sev, c)}
 <div class="t">Outro acorde</div><div class="row nw"><input id="s-ch" class="g" autocapitalize="characters" autocomplete="off" enterkeyhint="done" aria-label="Outro acorde" placeholder="Ex.: F#m7(b5)"><button data-a="putch">Colocar</button></div>${used.length ? `<div class="mt us">${grid(used, c)}</div>` : ''}`;
-    if (pn.e != null) more = move + '<button data-a="again">Mais um acorde aqui</button>';
+    if (pn.e != null) more = '<button data-a="again">Mais um acorde aqui</button>';
   } else {
     const r = l.ev[pn.t]?.r, rf = pn.kind === 'riff', t = l.ev[pn.t]?.t || '';
     body = `<div class="${drum() ? 'mks' : 'row nw obs'}">${QUICK().map(v => `<button data-a="quick" data-v="${v}" data-on="${!rf && t.toLowerCase() === v.toLowerCase()}">${v}</button>`).join('')}${drum() ? '' : `<button data-a="kind" data-on="${rf}" aria-pressed="${rf}">Riff</button>`}</div>
 ${rf ? `<textarea id="ob-x" data-i="obs" rows="2" spellcheck="false" autocapitalize="characters" aria-label="Notas do riff" placeholder="Notas do riff. Ex.: D E F# A">${esc(r?.x)}</textarea><p class="t">As notas mudam junto com o tom.</p>` : `<input id="ob-x" data-i="obs" maxlength="80" autocomplete="off" enterkeyhint="done" aria-label="${drum() ? 'Marcação' : 'Observação'}" placeholder="${drum() ? 'Escreva o que quiser' : 'Escreva a observação'}" value="${esc(t)}">`}<div id="r-a">${audioBox()}</div>`;
-    more = rf ? `<label class="ins"${inst() ? ' hidden' : ''}>Instrumento<select id="ob-i"><option value="">Qualquer um</option>${['Guitarra', 'Violão', 'Teclado', 'Baixo', 'Bateria', 'Banda toda', 'Outro'].map(o => `<option ${o === r?.i ? 'selected' : ''}>${o}</option>`).join('')}</select></label><button data-a="rifftab">Tablatura em branco</button>${r ? move : ''}` : pn.t != null ? move : '';
+    more = rf ? `<label class="ins"${inst() ? ' hidden' : ''}>Instrumento<select id="ob-i"><option value="">Qualquer um</option>${['Guitarra', 'Violão', 'Teclado', 'Baixo', 'Bateria', 'Banda toda', 'Outro'].map(o => `<option ${o === r?.i ? 'selected' : ''}>${o}</option>`).join('')}</select></label><button data-a="rifftab">Tablatura em branco</button>` : '';
   }
-  return `<div class="in pn"><div class="row nw ptop">${tabs}${COPY}<span class="g"></span>${has() ? '<button class="ico del" data-a="pdel" aria-label="Remover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>' : ''}<button class="ico" data-a="poff" aria-label="Fechar painel">✕</button></div>${pn.p >= l.x.length && pn.e == null && pn.t == null ? '<button class="sm del ldel" data-a="linedel">Excluir linha</button>' : ''}${body}${more ? pn.more ? `<div class="row mt">${more}</div>` : '<button class="plain" data-a="pmore">Mais opções</button>' : ''}</div>`;
+  return `<div class="in pn"><div class="row nw ptop">${tabs}${COPY}<span class="g"></span>${has() ? '<button class="ico del" data-a="pdel" aria-label="Remover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>' : ''}<button class="ico" data-a="poff" aria-label="Fechar painel">✕</button></div>${has() ? '<div class="row nw fino"><button data-a="nudge" data-v="-1" aria-label="Mover um pouco para a esquerda"><svg viewBox="0 0 24 24" width="20" aria-hidden="true"><path fill="currentColor" d="M16 5 7 12l9 7z"/></svg></button><span>Ajuste fino</span><button data-a="nudge" data-v="1" aria-label="Mover um pouco para a direita"><svg viewBox="0 0 24 24" width="20" aria-hidden="true"><path fill="currentColor" d="M8 5l9 7-9 7z"/></svg></button></div>' : ''}${pn.p >= l.x.length && pn.e == null && pn.t == null ? '<button class="sm del ldel" data-a="linedel">Excluir linha</button>' : ''}${body}${more ? pn.more ? `<div class="row mt">${more}</div>` : '<button class="plain" data-a="pmore">Mais opções</button>' : ''}</div>`;
 };
 const TABS = { Baixo: 'G|----------------|\nD|----------------|\nA|----------------|\nE|----------------|', Guitarra: 'e|----------------|\nB|----------------|\nG|----------------|\nD|----------------|\nA|----------------|\nE|----------------|' };
 const audioBox = () => { if (busy) return `<p>${busy}</p>`; const r = find(pn.l).l.ev[pn.t]?.r?.a; return r ? `<div class="row nw au1"><b class="g">Áudio: ${esc(r.name)} (${clock(r.t)})</b><button class="del" data-a="audel">Tirar</button></div>` : ''; };
@@ -860,8 +873,8 @@ const split = (t, extra) => {
   l.ev = l.ev.filter(e => !(e.p >= z && e.p > 0)).map(e => ({ ...e, p: Math.min(e.p, first.length) })); l.g = (l.g || []).filter(v => v.p < first.length); l.x = first;
   s.lines.splice(i + 1, 0, ...parts.slice(1, -1).map(p => M.line(p, l.who)), tail); render(); focus(tail, parts.at(-1).length);
 };
-// arrastar, sempre depois de segurar 1 segundo. how: 'item' (acorde, recado, riff), 'row' (todas as cifras da linha) ou 'word' (abre espaço na letra)
-const HOLD = 1000, TAP = 450; // toque de até TAP abre o painel; daí até HOLD, nada; depois, só arrasta
+// arrastar, depois de segurar meio segundo (dedo) ou direto (mouse). how: 'item' (acorde, recado, riff), 'row' (todas as cifras da linha) ou 'word' (abre espaço na letra)
+const HOLD = 1000, HE = 500, TAP = 450; // na edição: toque de até TAP abre o painel; depois de HE, só arrasta. Com o mouse, clicar abre e arrastar move, sem segurar. HOLD vale para o Rolar
 const lineAt = y => { let cl = null, best = 1e9; for (const c of document.querySelectorAll('.ed .cl')) { const r = c.getBoundingClientRect(), d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0; if (d < best) { best = d; cl = c; } } return cl; };
 // posição livre mais perto de (x, y) na linha
 const target = (x, y, cl = lineAt(y)) => {
@@ -883,8 +896,8 @@ const mvStart = () => { const m = mv, { b } = m, r = b.getBoundingClientRect(), 
   m.w.classList.remove('hold'); m.on = true; m.top = scrollY; navigator.vibrate?.(12); document.body.classList.add('moving');
   if (m.how === 'word') { m.w.classList.add('lift'); const q = m.w.previousElementSibling || m.w.parentElement.matches('.wg') && m.w.parentElement.previousElementSibling; m.gap = q && q.matches(`.gap[data-g="${m.w.dataset.w}"]`) ? q : null; m.n = m.n0 = m.gap ? Math.round(m.gap.getBoundingClientRect().width / m.ch) : 0; }
   else { m.g = document.createElement('div'); m.g.className = 'ghosts'; const top = cl.getBoundingClientRect().top;
-    m.its = (m.how === 'row' ? [...cl.querySelectorAll('.c .mv')] : [b]).map(el => { const q = el.getBoundingClientRect(), g = el.cloneNode(true); g.className = 'ghost'; g.style.cssText = `left:${q.left}px;top:${m.how === 'row' ? q.top - 4 : q.top - 46}px`; m.g.append(g); if (!cop) el.classList.add('from'); return { i: +el.dataset.e, left: q.left, right: q.right, y: q.top + q.height / 2 - top }; });
-    document.body.append(m.g); if (m.how === 'item') { m.bar = document.createElement('div'); m.bar.className = 'drop'; document.body.append(m.bar); } }
+    m.its = (m.how === 'row' ? [...cl.querySelectorAll('.c .mv')] : [b]).map(el => { const q = el.getBoundingClientRect(), g = el.cloneNode(true); g.className = 'ghost'; const fs = Math.max(14, parseFloat(getComputedStyle(el.querySelector('b,em') || el).fontSize)); g.style.cssText = `left:${q.left - 9}px;top:${m.how === 'row' ? q.top - 5 : q.top - 50}px;font-size:${fs}px`; m.g.append(g); if (!cop) el.classList.add('from'); return { i: +el.dataset.e, left: q.left, right: q.right, y: q.top + q.height / 2 - top }; });
+    document.body.append(m.g); m.bars = m.its.map(() => { const d = document.createElement('div'); d.className = 'drop'; document.body.append(d); return d; }); }
   mvTo(); const loop = () => { if (mv !== m) return; const t = $('.bar').getBoundingClientRect().bottom + 45, z = $('.dock').getBoundingClientRect().top - 45, v = m.how === 'word' ? 0 : m.y < t && m.y < m.y0 + 4 ? -6 : m.y > z && m.y > m.y0 - 4 ? 6 : 0; const zb = $('.zi'), hx = !zb || !m.far || m.how === 'word' || m.op ? 0 : m.x < 36 ? -6 : m.x > innerWidth - 36 ? 6 : 0; if (hx) zb.scrollLeft += hx; if (v && m.far) scrollBy(0, v); if (v && m.far || hx) mvTo(); requestAnimationFrame(loop); }; loop(); };
 // abaixar a cifra até a letra e parar entre duas letras abre a palavra ali; a abertura acompanha o dedo
 const shutOpen = m => { clearTimeout(m.dw); m.cand = null; if (!m.op) return; const p = m.op.el.parentNode; m.op.el.remove(); p.normalize(); m.op = null; };
@@ -893,31 +906,42 @@ const OPEN = 2000; // 1 s parado no mesmo lugar + 1 s com o card enchendo (anima
 const lupa = (m, X, p, cut) => {
   if (X == null) { m.lp?.remove(); m.lp = null; m.lk = ''; return; }
   let s = p, z = p; while (s > 0 && X[s - 1] !== ' ') s--; while (z < X.length && X[z] !== ' ') z++; if (s === z) return lupa(m);
-  const n = m.op?.n, k = [s, p, cut, n].join(); if (!m.lp) { m.lp = document.createElement('div'); document.body.append(m.lp); }
+  const n = m.op?.n, k = [s, p, cut, n].join();
+  if (n && m.lk && m.lp?.matches('.go')) { m.lk = k; m.lp.querySelector('u').style.width = Math.min(n, 9) * .3 + 'em'; }
+  lupaPut(m, k, 'lupa' + (n ? ' go' : ' wait'), `${esc(X.slice(s, p))}<u${n ? ` class="ab" style="width:${Math.min(n, 9) * .3}em"` : ''}></u><s>${esc(X.slice(p, z))}</s><small>${n ? 'Dividida. Arraste para o lado' : 'Segure para dividir'}</small>`); };
+const lupaPut = (m, k, cls, html) => {
+  if (!m.lp) { m.lp = document.createElement('div'); document.body.append(m.lp); }
   const g = m.g.firstChild.getBoundingClientRect(), W = innerWidth, R = W - g.right > g.left, room = (R ? W - g.right : g.left) - 22;
-  if (n && m.lk && m.lp.matches('.go')) { m.lk = k; m.lp.querySelector('u').style.width = Math.min(n, 9) * .3 + 'em'; }
-  else if (k !== m.lk) { m.lk = k; const el = m.lp.cloneNode(); el.className = 'lupa' + (n ? ' go' : cut ? ' wait' : ''); el.innerHTML = cut ? `${esc(X.slice(s, p))}<u${n ? ` class="ab" style="width:${Math.min(n, 9) * .3}em"` : ''}></u><s>${esc(X.slice(p, z))}</s><small>${n ? 'Dividida. Arraste para o lado' : 'Segure para dividir'}</small>` : esc(X.slice(s, z)); m.lp.replaceWith(el); m.lp = el; }
+  if (k !== m.lk) { m.lk = k; const el = m.lp.cloneNode(); el.className = cls; el.innerHTML = html; m.lp.replaceWith(el); m.lp = el; }
   const el = m.lp; el.style.fontSize = '34px'; const w0 = el.offsetWidth; if (w0 > room) el.style.fontSize = Math.max(22, Math.floor(34 * (room - 32) / (w0 - 32))) + 'px';
   const w = el.offsetWidth, hh = el.offsetHeight, fits = w <= room + 2, top = $('.bar').getBoundingClientRect().bottom + 4;
   el.style.left = Math.max(6, Math.min(W - w - 6, R ? g.right + 14 : g.left - 14 - w)) + 'px'; el.style.top = Math.max(top, fits ? g.bottom - hh : g.top - hh - 10) + 'px'; };
 const opening = m => { const { x, y, op } = m;
   if (op) { const d = scrollY - op.sy; if (y > op.top - d - 8 && y < op.bot - d + 14) { op.n = Math.max(1, Math.min(40, 2 + Math.round((x - op.x) / m.ch))); op.el.style.width = op.n + 'ch'; lupa(m, op.X, op.p, true); return true; } shutOpen(m); }
-  let c = null, near = null; const cl = lineAt(y), inGap = [...cl?.querySelectorAll('.gap.wide0') || []].some(g => { const r = g.getBoundingClientRect(); return x > r.left && x < r.right && y > r.top && y < r.bottom; });
+  let c = null; const cl = lineAt(y), inGap = [...cl?.querySelectorAll('.gap.wide0') || []].some(g => { const r = g.getBoundingClientRect(); return x > r.left && x < r.right && y > r.top && y < r.bottom; });
   if (!inGap) for (const b of cl?.querySelectorAll('[data-a=at]:not(.end)') || []) { const r = b.getBoundingClientRect(); if (y < r.top + 4 || y > r.bottom || x < r.left - m.ch || x > r.right + m.ch) continue; const t = b.firstChild, X = find(b.dataset.l).l.x, q = document.createRange();
-    for (let i = 0; i < t.length; i++) { const p = +b.dataset.p + i; if (X[p] === ' ') continue; q.setStart(t, i); q.setEnd(t, i + 1); const z = q.getBoundingClientRect(), e = Math.abs(z.left - x), f = x < z.left ? z.left - x : Math.max(0, x - z.right); if (!near || f < near.f) near = { f, p, X }; if (!p || X[p - 1] === ' ' || !i && b.closest('.w').dataset.w == p) continue; if (e < m.ch * 1.1 && (!c || e < c.e)) c = { b, i, p, e, r, X }; } }
+    for (let i = 0; i < t.length; i++) { const p = +b.dataset.p + i; if (X[p] === ' ') continue; q.setStart(t, i); q.setEnd(t, i + 1); const z = q.getBoundingClientRect(), e = Math.abs(z.left - x); if (!p || X[p - 1] === ' ' || !i && b.closest('.w').dataset.w == p) continue; if (e < m.ch * 1.1 && (!c || e < c.e)) c = { b, i, p, e, r, X }; } }
   if (c?.p !== m.cand?.p || c?.b !== m.cand?.b || c && Math.hypot(x - m.cx, y - m.cy) > 8) { clearTimeout(m.dw); m.cand = c; m.cx = x; m.cy = y; m.lk = ''; if (c) m.dw = setTimeout(() => { if (mv !== m || m.cand?.p !== c.p || !c.b.isConnected) return; const el = document.createElement('i'), q = document.createRange(); el.className = 'opn'; q.setStart(c.b.firstChild, c.i); q.insertNode(el); m.op = { el, X: c.X, p: c.p, lid: c.b.dataset.l, x: m.x, n: 2, top: c.r.top, bot: c.r.bottom, sy: scrollY }; m.cand = null; navigator.vibrate?.(8); mvTo(); }, OPEN); }
-  c ? lupa(m, c.X, c.p, true) : near ? lupa(m, near.X, near.p) : lupa(m);
+  m.cut = !!c; if (c) lupa(m, c.X, c.p, true);
   return false; };
 const mvTo = () => { const m = mv, dx = m.x - m.x0, dy = m.y - m.y0; if (Math.hypot(dx, dy) > 6) m.far = true;
   if (m.how === 'word') { m.n = Math.max(0, Math.min(40, Math.round(m.n0 + dx / m.ch))); if (m.gap) { m.gap.classList.add('wide0'); m.gap.style.width = m.n + 'ch'; } else m.w.style.marginLeft = m.n + 'ch'; return; }
   const cl = lineAt(m.y), over = m.how === 'row' && cl !== m.cl; m.dx = over && Math.abs(dx) < 26 ? 0 : dx;
-  if (m.how === 'row') { const r = m.cl.getBoundingClientRect(), lo = Math.min(0, r.left + 26 - Math.min(...m.its.map(x => x.left))), hi = Math.max(0, r.right - 32 - Math.max(...m.its.map(x => x.right))); m.dx = Math.max(lo, Math.min(hi, m.dx)); }
+  if (m.how === 'row') { const r = m.cl.getBoundingClientRect(), lo = Math.min(0, r.left + 16 - Math.min(...m.its.map(x => x.left))), hi = Math.max(0, r.right - 16 - Math.max(...m.its.map(x => x.right))); m.dx = Math.max(lo, Math.min(hi, m.dx)); }
   if (m.how === 'item') m.g.style.transform = `translate(${dx}px,${dy}px)`;
-  if (m.how === 'item' && m.b.closest('.c') && opening(m)) { m.bar.style.display = 'none'; return; }
+  if (m.how === 'item' && m.b.closest('.c') && opening(m)) { m.bars[0].style.display = 'none'; return; }
   m.to = m.how === 'row' ? { cl } : target(m.its[0].left + dx, m.y, cl);
   m.g.style.transform = `translate(${m.dx}px,${dy}px)`;
-  document.querySelectorAll('.cl.over').forEach(c => c !== m.to?.cl && c.classList.remove('over')); if (!m.to) return; m.to.cl.classList.add('over');
-  if (m.bar) m.bar.style.cssText = `left:${m.to.left}px;top:${m.to.top}px;height:${m.to.bottom - m.to.top}px`; };
+  document.querySelectorAll('.cl.over').forEach(c => c !== m.to?.cl && c.classList.remove('over')); if (!m.to) { lupa(m); return; } m.to.cl.classList.add('over');
+  if (m.how === 'item') { guide(m, 0, m.to); if (!m.cut) lupaAt(m, m.to); }
+  else { const r = cl.getBoundingClientRect(); m.its.forEach((x, i) => guide(m, i, m.far && target(x.left + m.dx, r.top + Math.min(x.y, r.height - 6), cl))); } };
+// linha fina da cifra que está no dedo até o ponto da letra onde ela vai ficar
+const guide = (m, i, t) => { const d = m.bars[i]; if (!t) { d.style.display = 'none'; return; } const y = Math.min(m.g.children[i].getBoundingClientRect().bottom, t.bottom - 12); d.style.cssText = `left:${t.left}px;top:${y}px;height:${t.bottom - y}px`; };
+// a lupa mostra a palavra com a letra exata marcada; no vazio, a palavra de antes e a distância
+const lupaAt = (m, t) => { const X = find(t.lid).l.x, w = (a, b) => esc(X.slice(a, b)); if (!X) return lupa(m);
+  let s = t.p, z = t.p, h; if (!t.o && X[t.p] && X[t.p] !== ' ') { while (s > 0 && X[s - 1] !== ' ') s--; while (z < X.length && X[z] !== ' ') z++; h = w(s, t.p) + `<mark>${w(t.p, t.p + 1)}</mark>` + w(t.p + 1, z); }
+  else { while (s > 0 && X[s - 1] === ' ') s--; let a = s; while (a > 0 && X[a - 1] !== ' ') a--; h = w(a, s) + `<u style="margin-left:${(Math.min(12, t.o) * .28 + .06).toFixed(2)}em"></u>`; }
+  lupaPut(m, [t.lid, t.p, t.o].join(), 'lupa', h); };
 // os acordes que já estão no fim da frase guardam a distância que se vê, para não escorregarem
 const freeze = (l, cl) => { const g = cl && cl.querySelector(`.gap[data-g="${l.x.length}"]`); if (!g) return; const x0 = g.getBoundingClientRect().left; g.querySelectorAll('[data-a=ev]').forEach(b => { const i = +b.dataset.e, o = Math.round((b.getBoundingClientRect().left - x0) / mv.ch); l.ev[i] = { ...l.ev[i], p: l.x.length, o }; }); };
 // devolve true quando algo mudou
@@ -937,9 +961,9 @@ const dropIt = m => {
   const { p, o, ...v } = clone(a.l.ev[i]), w = { ...v, ...at0(t.p, t.o) }; if (w.r?.k === 'notas') w.r.key = baseOf(draft, z.s);
   if (cop) z.l.ev.push(w); else if (a.l === z.l) a.l.ev[i] = w; else { a.l.ev.splice(i, 1); z.l.ev.push(w); }
   hit = z.l.id; return true; };
-const mvEnd = ok => { const m = mv; if (!m) return; clearTimeout(m.time); m.w.classList.remove('hold'); if (performance.now() - m.t > TAP) eat = true; if (!m.on) { mv = null; return; }
+const mvEnd = ok => { const m = mv; if (!m) return; clearTimeout(m.time); m.w.classList.remove('hold'); if (m.on || !m.ms && performance.now() - m.t > TAP) eat = true; if (!m.on) { mv = null; return; }
   const done = ok && m.far && dropIt(m); if (done) { if (cop && m.how !== 'word') toast('Copiado'); if (m.how !== 'word') cop = false; pn = cop ? pn : null; }
-  shutOpen(m); lupa(m); m.g?.remove(); m.bar?.remove(); document.body.classList.remove('moving'); mv = null; const y = scrollY; render(); scrollTo(0, y); hit = ''; };
+  shutOpen(m); lupa(m); m.g?.remove(); m.bars?.forEach(d => d.remove()); document.body.classList.remove('moving'); mv = null; const y = scrollY; render(); scrollTo(0, y); hit = ''; };
 // eat: o clique que o celular manda no fim de um toque demorado ou de um arrasto é ignorado. Só o toque rápido vale como toque
 let eat = false, tone = null, tap = null;
 document.addEventListener('click', e => { const twice = tap && e.target.closest('.pn') && performance.now() - tap.t < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30; if (eat || twice) { eat = false; e.stopPropagation(); e.preventDefault(); return; }
@@ -960,10 +984,12 @@ document.addEventListener('pointerdown', e => { const el = e.target.closest('[da
 document.addEventListener('pointermove', e => { if (tone && Math.hypot(e.clientX - tone.x, e.clientY - tone.y) > 12) toneOff(); });
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, toneOff);
 document.addEventListener('pointerdown', e => { if (mv || e.button || !e.target.closest('.ed')) return; const b = e.target.closest('.mv,.grab,.w [data-a=at]'); if (!b) return; const how = b.matches('.mv') ? 'item' : b.matches('.grab') ? 'row' : 'word', w = how === 'word' ? b.closest('.w') : b;
-  mv = { b, w, how, t: performance.now(), id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY }; w.classList.add('hold'); mv.time = setTimeout(mvStart, HOLD); });
-document.addEventListener('pointermove', e => { if (!mv || e.pointerId !== mv.id) return; mv.x = e.clientX; mv.y = e.clientY; if (mv.on) { e.preventDefault(); mvTo(); } else if (Math.hypot(mv.x - mv.x0, mv.y - mv.y0) > 12) mvEnd(false); });
+  mv = { b, w, how, t: performance.now(), id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, ms: e.pointerType === 'mouse' }; if (!mv.ms) { w.classList.add('hold'); mv.time = setTimeout(mvStart, HE); } });
+document.addEventListener('pointermove', e => { if (!mv || e.pointerId !== mv.id) return; mv.x = e.clientX; mv.y = e.clientY; if (mv.on) { e.preventDefault(); mvTo(); } else { const d = Math.hypot(mv.x - mv.x0, mv.y - mv.y0); if (mv.ms) d > 4 && mvStart(); else if (d > 12) mvEnd(false); } });
 document.addEventListener('pointerup', e => { if (mv && e.pointerId === mv.id) mvEnd(true); });
 document.addEventListener('pointercancel', e => { if (mv && e.pointerId === mv.id) mvEnd(false); });
+// ajuste fino pelo teclado: setas para os lados andam a cifra escolhida
+document.addEventListener('keydown', e => { if (!draft || !pn || cop || mv || dlg.open || !/^Arrow(Left|Right)$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,textarea,select')) return; const b = $(`.fino [data-v="${e.key === 'ArrowLeft' ? -1 : 1}"]`); if (b) { e.preventDefault(); act.nudge(b); } });
 // organizar: segurar a música e arrastar (na alça começa na hora)
 let hold = 0, press = null;
 const dragOn = () => { const { li, y } = press, all = [...li.parentNode.children], from = all.indexOf(li);
