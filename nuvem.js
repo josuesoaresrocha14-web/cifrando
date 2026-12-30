@@ -20,14 +20,14 @@
     collection: p => ({ onSnapshot: (ok, no) => fs.collection(p).onSnapshot(s => ok({ docs: s.docs.map(snap), metadata: s.metadata }), no) }),
   };
 
-  const box = document.createElement('div'), foot = document.createElement('p'); box.id = 'entrar'; foot.id = 'conta'; box.hidden = foot.hidden = true;
+  const box = document.createElement('div'); box.id = 'entrar'; box.hidden = true;
   box.innerHTML = '<form><svg aria-hidden="true"><use href="#logo"/></svg><h1><small>Louvor</small>Ágape</h1><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" required><p role="alert"></p><button>Entrar</button></form>';
-  document.body.append(foot, box);
+  document.body.append(box);
   const pass = box.querySelector('input'), msg = box.querySelector('[role=alert]'), btn = box.querySelector('button'), app = document.getElementById('app');
   const editor = C.edita = () => auth.currentUser?.email === C.editor; // o app pergunta aqui o que mostrar; quem trava são as regras do banco
-  const paint = () => { const u = auth.currentUser; app.inert = !u; box.hidden = !!u; foot.hidden = !u || location.hash.length > 1; foot.innerHTML = u ? `${editor() ? 'Entrou como editor' : 'Entrou com a senha do grupo'} · <button>Trocar senha de acesso</button>` : ''; };
-  addEventListener('hashchange', () => { paint(); imp(); });
-  foot.onclick = async e => { if (e.target.tagName === 'BUTTON') { await auth.signOut(); location.reload(); } };
+  const paint = () => { const u = auth.currentUser; app.inert = !u; box.hidden = !!u; };
+  addEventListener('hashchange', () => imp());
+  C.sair = async () => { await auth.signOut(); location.reload(); }; // menu da tela inicial, em app.js
 
   box.querySelector('form').onsubmit = async e => {
     e.preventDefault(); btn.disabled = true; msg.textContent = '';

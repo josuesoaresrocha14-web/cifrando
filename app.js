@@ -138,7 +138,7 @@ const seg = (o, on, a) => `<div class="seg2">${o.map(([k, t]) => `<button data-a
 const top_ = () => { const small = cur() || form || cid();
   const tabs = onAp() || form || cid() && cur() && !draft || draft && !isNew ? '' : cur() ? seg([['cantores', 'Voz'], ['musicos', 'Instrumentista']], pref.tab, 'tab')
     : cid() ? seg([['lista', 'Músicas'], ['banco', 'Banco']], bank ? 'banco' : 'lista', 'side') : seg([['', 'Cultos'], ['banco', 'Banco']], hash() === 'banco' ? 'banco' : '', 'nav');
-  return `<header class="${small ? 'mini' : ''}"><div class="in"><div class="brand"><span class="av"><svg aria-hidden="true"><use href="#logo"/></svg></span><h1><small>Louvor</small> Ágape</h1></div>${tabs}</div></header>`; };
+  return `<header class="${small ? 'mini' : ''}"><div class="in"><div class="brand"><span class="av"><svg aria-hidden="true"><use href="#logo"/></svg></span><h1><small>Louvor</small> Ágape</h1></div>${tabs}${small || !window.LOUVOR?.sair ? '' : '<button class="cta" data-a="conta" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>'}</div></header>`; };
 
 const norm = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 // ---------- cultos ----------
@@ -387,10 +387,10 @@ const shut = () => { if (dlg.open) dlg.close(); };
 dlg.addEventListener('click', e => { if (e.target === dlg) shut(); });
 const pick = (arr, a, on) => `<div class="pick chs">${arr.map(c => `<button data-a="${a}" data-v="${esc(c)}" data-on="${c === on}">${esc(c)}</button>`).join('')}</div>`;
 // menu pequeno, aberto colado ao botão
-const menu = (b, l) => { let m = $('#mn'); if (!m) { m = document.createElement('div'); m.id = 'mn'; document.body.append(m); } menu.b = b; m.innerHTML = l.map(([a, v, n, on]) => `<button data-a="${a}" data-v="${esc(v)}" data-on="${on}" aria-pressed="${on}">${esc(n)}</button>`).join(''); m.hidden = false;
+const menu = (b, l, head = '') => { let m = $('#mn'); if (!m) { m = document.createElement('div'); m.id = 'mn'; document.body.append(m); } menu.b = b; m.innerHTML = head + l.map(([a, v, n, on]) => `<button data-a="${a}" data-v="${esc(v)}" data-on="${on}" aria-pressed="${on}">${esc(n)}</button>`).join(''); m.hidden = false;
   const r = b.getBoundingClientRect(), up = r.bottom + 6 + m.offsetHeight > innerHeight - 8 && r.top - 6 - m.offsetHeight > 0; m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + scrollX + 'px'; m.style.top = (up ? r.top - 6 - m.offsetHeight : r.bottom + 6) + scrollY + 'px'; };
 menu.off = () => { const m = $('#mn'); if (m) m.hidden = true; };
-document.addEventListener('pointerdown', e => { if (!e.target.closest('#mn,[data-a=ins]')) menu.off(); });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#mn,[data-a=ins],[data-a=conta]')) menu.off(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') menu.off(); });
 addEventListener('hashchange', () => menu.off());
 // ---------- painel de cifras ----------
@@ -791,6 +791,10 @@ const act = {
   linedel: () => { if (busy) return toast('Espere o áudio terminar'); const { s, i, l } = find(pn.l); if (draft.sections.length < 2 && s.lines.length < 2) return toast('A música precisa ter pelo menos uma linha');
     mark(); s.lines.splice(i, 1); (draft.h ||= []).push(l.id); if (!s.lines.length) draft.sections.splice(draft.sections.indexOf(s), 1); pn = null; render(); toast('Linha excluída. Toque em Desfazer para voltar.'); },
   audel: () => { mark(); const { l } = find(pn.l), e = l.ev[pn.t], { a: _, ...r } = e.r; if (r.x) l.ev[pn.t] = { ...e, r }; else drop(pn.t); render(); },
+  // só no site: acesso atual e sair. A conta fica em nuvem.js
+  conta: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [['sair', '', 'Sair', false]], `<p>${boss() ? 'Editor' : 'Grupo'}</p>`); },
+  sair: () => { menu.off(); ask('Sair do app?', 'Para entrar de novo, será preciso digitar a senha.', 'sairok', 'Sair'); },
+  sairok: async b => { b.disabled = true; try { await window.LOUVOR.sair(); } catch { b.disabled = false; toast('Não consegui sair. Tente de novo'); } },
   ins: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [['', 'Geral'], ...Object.entries(INST)].map(([k, n]) => ['insok', k, n, k === inst()])); },
   insok: b => { if (b.dataset.v === 'sax') return menu(menu.b, Object.entries(SAX).map(([k, [n]]) => ['saxok', k, 'Sax ' + n.toLowerCase(), inst() === 'sax' && saxOf() === SAX[k]])); pref.inst = b.dataset.v; keep(); menu.off(); act.mute(); render(); },
   saxok: b => { pref.inst = 'sax'; pref.sax = b.dataset.v; keep(); menu.off(); act.mute(); render(); },
