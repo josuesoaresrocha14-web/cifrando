@@ -29,7 +29,7 @@ const steps = s => { if (draft) return 0; const i = inCult(s), n = i ? null : my
 // aba do instrumento, dentro do Instrumentista: '' = Geral. O sax lê no tom dele, sempre a partir do tom da banda (semitons acima)
 const INST = { teclado: 'Teclado', violao: 'Violão', baixo: 'Baixo', guitarra: 'Guitarra', bateria: 'Bateria', sax: 'Saxofone' }, SAX = { soprano: ['Soprano', 2], alto: ['Alto', 9], tenor: ['Tenor', 2] };
 const inst = () => pref.tab === 'musicos' && !isNew && INST[pref.inst] ? pref.inst : '', saxOf = () => SAX[pref.sax] || SAX.alto, sx = () => inst() === 'sax' ? saxOf()[1] : 0, tr = () => draft ? 0 : sx();
-const instName = () => inst() === 'sax' ? 'Sax ' + saxOf()[0].toLowerCase() : INST[inst()] || 'Geral', drum = () => inst() === 'bateria', easy = () => sx() ? 1 : pref.sim, noC = () => drum() || sx() && pref.sxc, noO = () => sx() && pref.sxo;
+const instName = () => inst() === 'sax' ? 'Sax ' + saxOf()[0].toLowerCase() : INST[inst()] || 'Geral', origName = () => 'Original d' + (/^(guitarra|bateria)$/.test(inst()) ? 'a ' : 'o ') + INST[inst()], drum = () => inst() === 'bateria', easy = () => sx() ? 1 : pref.sim, noC = () => drum() || sx() && pref.sxc, noO = () => sx() && pref.sxo;
 const capo = s => draft || sx() || drum() ? 0 : my(s).capo ?? pref.songs[s.id]?.capo ?? 0;
 // popover: o aviso aparece também por cima de uma janela aberta
 const toast = t => { const o = $('#toast'); o.textContent = t; try { o.popover = 'manual'; o.hidePopover(); o.showPopover(); } catch {} clearTimeout(tt); tt = setTimeout(() => $('#toast').textContent = '', 3200); };
@@ -502,7 +502,7 @@ const write = async s => {
   if (!db) { toast('Sem conexão com as músicas salvas. Tente de novo.'); return false; }
   const d = { ...clone(s), rev: M.uid() }; delete d.id;
   try { const ref = db.doc('songs/' + s.id), raw = !boss() && (await ref.get()).data();
-    if (raw) { const old = songs.find(x => x.id === s.id), put = f => { const o = { ...raw[f] }, a = old?.[f] || {}, b = d[f] || {}; for (const k in b) if (JSON.stringify(b[k]) !== JSON.stringify(a[k])) o[k] = b[k]; for (const k in a) if (!(k in b)) delete o[k]; return o; }; const vs = put('vs'), mt = put('mt'), { rev } = d; for (const k in d) delete d[k]; Object.assign(d, clone(raw), { vs, mt, rev }); }
+    if (raw) { const old = songs.find(x => x.id === s.id), put = f => { const o = { ...raw[f] }, a = old?.[f] || {}, b = d[f] || {}; for (const k in b) if (JSON.stringify(b[k]) !== JSON.stringify(a[k])) o[k] = b[k]; for (const k in a) if (!(k in b)) delete o[k]; return o; }; const vs = put('vs'), mt = put('mt'), own = put('in'), { rev } = d; for (const k in d) delete d[k]; Object.assign(d, clone(raw), { vs, mt, rev, ...((raw.in || Object.keys(own).length) && { in: own }) }); }
     await ref.set(d); const o = clean({ ...d, id: s.id }), i = songs.findIndex(x => x.id === s.id); i < 0 ? songs.push(o) : songs[i] = o; return true; }
   catch (e) { toast('Não salvou. Você precisa de permissão para editar, ou a internet caiu.'); return false; }
 };
@@ -516,8 +516,8 @@ const save = async (force, who) => {
   const same = who == null && !isNew && now && JSON.stringify(draft.sections) === JSON.stringify(open0.sections); // só mudou nome, tom original, bpm...
   if (same && !boss()) return act.cancelok();
   const lyr = !mus && !isNew && now && newText(draft, open0); // a letra mudou: vale para todos
-  if (who == null && !same && !isNew && !lyr) return open_(`<h3>Salvar para quem?</h3>${mus && inst() ? `<p>Só a aba ${esc(instName())}. As outras não mudam.</p>` : ''}<div class="role"><button data-a="saveto" ${F}><b>Criar versão para ministro</b>Escolha um ou mais ministros</button>${boss() ? `<button data-a="savefor" data-v="" ${F}><b>Alterar para todos</b>Muda a música do banco</button>` : ''}${item ? `<button data-a="savefor" data-v="*" ${F}><b>Alterar só neste culto</b>Ajuste rápido, some na virada da semana</button>` : ''}</div><button data-a="shut">Voltar</button>`, 'mid');
-  if (!who && !same && !boss()) return;
+  if (who == null && !same && !isNew && !lyr) return open_(`<h3>Salvar para quem?</h3>${mus && inst() ? `<p>Só a aba ${esc(instName())}. As outras não mudam.</p>` : ''}<div class="role"><button data-a="saveto" ${F}><b>Criar versão para ministro</b>Escolha um ou mais ministros</button>${mus && inst() ? `<button data-a="savefor" data-v="" ${F}><b>${origName()}</b>Vira o padrão desta aba, sem mexer na Geral</button>` : boss() ? `<button data-a="savefor" data-v="" ${F}><b>Alterar para todos</b>Muda a música do banco</button>` : ''}${item ? `<button data-a="savefor" data-v="*" ${F}><b>Alterar só neste culto</b>Ajuste rápido, some na virada da semana</button>` : ''}</div><button data-a="shut">Voltar</button>`, 'mid');
+  if (!who && !same && !boss() && !inst()) return;
   if (!mus && !isNew && now && !same) return saveVoz(now, who, lyr);
   if (inst() && now && !same) return saveIns(now, who);
   const trim = v => { for (const x of [...Object.values(v.l), ...v.add.flatMap(x => x.s.lines)]) x.ev = x.ev.map(e => e.t ? { ...e, t: e.t.trim() } : e); return v; }, META = ['title', 'artist', 'key', 'orig', 'bpm', 'time'];
@@ -561,7 +561,7 @@ const saveIns = async (now, who) => {
     const { in: x } = putIn({ in: d.in }, i, L); if (x) d.in = x; else delete d.in; if (dv && dv !== '*') d.vs[dv] = mod(d.vs[dv], d); }
   if (!await write(d)) return render();
   if (list) await afterList(now, list, v => star(mod(adj(now) || v))); else if (dv === '*') await putA(mod(seed(), d));
-  done(list ? `${nm}: versão de ${list.map(nameOf).join(' e ')} salva` : `${nm}: salvo para todos`); };
+  done(list ? `${nm}: versão de ${list.map(nameOf).join(' e ')} salva` : `${origName()} salva`); };
 // Voz: na versão entra só quem canta; as cifras dela continuam como estavam
 const saveVoz = async (now, who, lyr) => {
   const open = vozOpen(now, dv), moved = seqOf(draft) !== seqOf(open), z = vocalOf(draft, now, open, rawV(now, dv)), item = inCult(now), list = who && who !== '*' ? [].concat(who) : null, done = t => { draft = null; dv = ''; hist = []; isNew = false; pend = null; pn = null; toast(t); render(); }; shut();
