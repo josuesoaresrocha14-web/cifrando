@@ -970,13 +970,16 @@ let eat = false, tone = null, tap = null;
 document.addEventListener('click', e => { const twice = tap && e.target.closest('.pn') && performance.now() - tap.t < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30; if (eat || twice) { eat = false; e.stopPropagation(); e.preventDefault(); return; }
   if (e.target.closest('.ed [data-a=ev],.ed [data-a=at]') && e.detail) tap = { t: performance.now(), x: e.clientX, y: e.clientY }; }, true);
 document.addEventListener('pointerdown', () => { eat = false; }, true);
-// excluir pelo Banco: gesto escondido de propósito, sem aviso na tela. Segurar 4 segundos; o laranja só aparece no 4º
+// excluir pelo Banco: segurar 2 segundos; um balão acima do dedo enche de laranja (não aparece em toque rápido). Só para o editor
 const nowIn = sid => { const w = week(); return [...w.fixed, ...w.extra].filter(c => !over(c) && c.items.some(i => i.s === sid)); };
 const bankDel = sid => { const s = songs.find(x => x.id === sid); if (!s || cid()) return; const l = nowIn(sid).map(c => c.o); ask(`Excluir “${esc(s.title)}”?`, `${l.length ? `Ela está em ${esc(l.join(' e '))} desta semana e sai de lá também. ` : ''}Apaga para todos, com as versões, os áudios e o Apoio. Não dá para desfazer.`, 'bankdelok', 'Excluir', `data-v="${esc(sid)}"`); };
 let bk = null;
-const bkOff = () => { if (!bk) return; clearTimeout(bk.time); document.querySelectorAll('.hold.four').forEach(x => x.classList.remove('hold', 'four')); if (performance.now() - bk.t > TAP) eat = true; bk = null; };
-document.addEventListener('pointerdown', e => { const b = e.target.closest('.songs [data-a=open]'); bkOff(); if (!b || e.button || !boss()) return; b.classList.add('hold', 'four'); bk = { x: e.clientX, y: e.clientY, t: performance.now(), time: setTimeout(() => { navigator.vibrate?.(12); bankDel(b.dataset.v); }, 4000) }; });
-document.addEventListener('pointermove', e => { if (bk && Math.hypot(e.clientX - bk.x, e.clientY - bk.y) > 12) bkOff(); });
+const balao = () => { if (!bk) return; const d = bk.bal = document.createElement('div'); d.className = 'balao'; d.setAttribute('aria-hidden', 'true'); d.textContent = 'Segure para excluir'; document.body.append(d);
+  const w = d.offsetWidth, h = d.offsetHeight, x = Math.max(10, Math.min(innerWidth - w - 10, bk.x - w / 2)), up = bk.y - h - 34 > 8; d.style.left = x + 'px'; d.style.top = (up ? bk.y - h - 34 : bk.y + 34) + 'px'; d.style.setProperty('--px', Math.max(18, Math.min(w - 18, bk.x - x)) + 'px'); if (!up) d.classList.add('dn'); };
+const bkOff = () => { if (!bk) return; clearTimeout(bk.time); clearTimeout(bk.show); bk.bal?.remove(); if (performance.now() - bk.t > TAP) eat = true; bk = null; };
+document.addEventListener('pointerdown', e => { const b = e.target.closest('.songs [data-a=open]'); bkOff(); if (!b || e.button || !boss()) return; bk = { show: setTimeout(balao, 400), x: e.clientX, y: e.clientY, t: performance.now(), time: setTimeout(() => { navigator.vibrate?.(12); bk?.bal?.remove(); bankDel(b.dataset.v); }, 2000) }; });
+document.addEventListener('pointermove', e => { if (bk && Math.hypot(e.clientX - bk.x, e.clientY - bk.y) > 8) bkOff(); });
+addEventListener('scroll', () => bkOff(), { passive: true }); // descer a lista nunca conta
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, bkOff);
 document.addEventListener('contextmenu', e => { if (e.target.closest('.songs')) e.preventDefault(); });
 // segurar 2 segundos em cima do tom do ministro abre a troca
