@@ -341,7 +341,7 @@ const PE = '<footer class="base"><p class="dev"><small>Desenvolvedor</small><b>J
 // ---------- descobrir o tom ----------
 // Só informa, não salva nada (nem o áudio). O cálculo está em audio.js; aqui ficam a tela e os três graus. tm = {st: ''|'mic'|'le'|'ok', r, on, msg, v}
 // Ao vivo só no site: dentro do Claude o microfone não é liberado, e fica o arquivo gravado.
-const NOTAS = ['Dó', 'Ré bemol', 'Ré', 'Mi bemol', 'Mi', 'Fá', 'Fá sustenido', 'Sol', 'Lá bemol', 'Lá', 'Si bemol', 'Si'], tomN = n => NOTAS[n] + ' maior';
+const NOTAS = ['Dó', 'Ré bemol', 'Ré', 'Mi bemol', 'Mi', 'Fá', 'Fá sustenido', 'Sol', 'Lá bemol', 'Lá', 'Si bemol', 'Si'], NOTAC = ['Dó', 'Dó#', 'Ré', 'Mi♭', 'Mi', 'Fá', 'Fá#', 'Sol', 'Lá♭', 'Lá', 'Si♭', 'Si'], tomN = n => NOTAS[n] + ' maior';
 let tm = null;
 const aoVivo = () => !!window.LOUVOR?.firebase && !!navigator.mediaDevices?.getUserMedia;
 const tomTela = () => { if (!tm) return; const { st, r } = tm, mic = aoVivo(), arq = (t, c = '') => `<label class="fbtn ${c}">${t}<input id="tm-f" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.aac"></label>`;
@@ -358,7 +358,8 @@ const tomFim = r => { if (!tm) return; tm.on = null; tm.st = 'ok'; tm.r = r; tom
 const tomLe = async file => { const t = tm; if (!t) return; if (file.size > 60e6) return toast('Arquivo grande demais. Use um trecho menor.'); Sound.hush(); t.st = 'le'; tomTela();
   try { const r = await Sound.key(file); if (tm === t) tomFim(r); } catch { if (tm !== t) return; t.st = ''; t.msg = 'Não consegui abrir esse áudio. Tente m4a, mp3 ou wav.'; tomTela(); } };
 const tomOuve = async () => { const t = tm; if (!t || t.st === 'mic') return; Sound.hush(); t.st = 'mic'; t.r = null; tomTela(); const diz = x => { const p = $('#tm-p'); if (p && p.textContent !== x) p.textContent = x; };
-  try { const on = await Sound.ouve(r => diz(r.g === 0 ? 'Cante mais perto do microfone' : r.voz < 3 ? 'Continue cantando' : r.g === 1 || r.g === 2 && r.n <= 2 ? 'Está quase lá' : 'Continue cantando'), v => { const o = $('.tmo i'); if (o) o.style.transform = `scale(${(1 + Math.min(.6, v * 5)).toFixed(2)})`; }, r => { if (tm === t) tomFim(r); });
+  // a bolinha mostra a nota ouvida; a partir de 3 segundos o tom que parece ser já aparece, enquanto confirma
+  try { const on = await Sound.ouve((r, s) => diz(r.g === 0 ? 'Cante mais perto do microfone' : s >= 3 && r.l.length && r.p > .5 ? `Parece ${tomN(r.l[0])}. Continue…` : 'Continue cantando'), (v, n) => { const o = $('.tmo i'); if (!o) return; o.style.transform = `scale(${(1 + Math.min(.35, v * 4)).toFixed(2)})`; if (n != null) o.textContent = NOTAC[n]; }, r => { if (tm === t) tomFim(r); });
     if (tm === t && t.st === 'mic') { t.on = on; diz('Pode cantar'); } else on.solta();
   } catch (e) { if (tm !== t) return; t.st = ''; t.msg = e?.name === 'NotAllowedError' ? 'O microfone não foi liberado. Libere nos ajustes do navegador ou use um áudio gravado.' : 'Não consegui usar o microfone. Use um áudio gravado.'; tomTela(); } };
 const tomSai = () => { if (!tm) return; tm.on?.solta(); tm = null; Sound.hush(); };
@@ -378,8 +379,14 @@ const medView = () => { const m = form.med;
 const medBlocks = () => { const p = form.med.pick, s = songs.find(x => x.id === p.s), ps = form.med.parts, k = enterKey(s.key, form.med.key);
   open_(`<h3>${esc(s.title)}</h3><p>Escolha as partes que entram. A música vai para o tom ${esc(k)}.</p><div class="old blocks">${s.sections.map((c, i) => `<button data-a="medtog" data-v="${i}" data-on="${p.on.includes(i)}" aria-pressed="${p.on.includes(i)}"><b>${esc(secName(c, s.sections))}</b><small>${esc(first(c))}</small></button>`).join('')}</div>
 <label>Onde emendar<select id="md-w">${['No começo do medley', ...ps.map((c, i) => `Depois de ${i + 1}. ${c.n || '“' + first(c) + '”'} (${c.m})`)].map((t, i) => `<option value="${i}" ${i === (p.w ?? ps.length) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label><div class="row"><button data-a="medbank">Outra música</button><button class="pri g" data-a="medadd">Emendar</button></div>`); };
+// casinha: volta para a tela inicial de qualquer tela, menos dentro de uma música. Fica apagada e acende quando a tela se move
+const semCasa = () => false;
+const casinha = document.createElement('button'); casinha.id = 'casa'; casinha.dataset.a = 'inicio'; casinha.hidden = true; casinha.setAttribute('aria-label', 'Tela inicial'); casinha.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4.5l8 6.7M6.5 9.6V19h11V9.6M10.2 19v-5h3.6v5"/></svg>'; document.body.append(casinha);
+let casaT = 0; const casaAcende = () => { if (casinha.hidden) return; casinha.classList.add('on'); clearTimeout(casaT); casaT = setTimeout(() => casinha.classList.remove('on'), 1200); };
+for (const e of ['scroll', 'touchmove']) addEventListener(e, casaAcende, { passive: true });
+const casaMostra = () => { casinha.hidden = !hash() || !!cur() || !!draft || !!form?.med || semCasa(); };
 const render = () => {
-  if (drag || mv || pz) return; if (!draft) typed2.clear(); follow(); const zx = $('.zb')?.scrollLeft;
+  if (drag || mv || pz) return; casaMostra(); if (!draft) typed2.clear(); follow(); const zx = $('.zb')?.scrollLeft;
   if (!draft || pn && !draft.sections.some(s => s.lines.some(l => l.id === pn.l))) pn = null;
   if (form) app.innerHTML = form.med ? medView() : newForm();
   else if (cur()) app.innerHTML = onAp() ? apoio(cur()) : song(cur());
@@ -804,6 +811,7 @@ const act = {
   letraok: () => setTimeout(() => { shut(); if (!form) act.newq(); }),
   newq: () => { pend = cid() ? { c: cid(), swap } : null; form = { title: q.trim().replace(/^./, c => c.toUpperCase()), artist: '', raw: '' }; render(); scrollTo(0, 0); $('#f-raw').focus(); },
   new: () => { pend = cid() ? { c: cid(), swap } : null; form = { title: '', artist: '', raw: '' }; render(); scrollTo(0, 0); }, formoff: () => { form = null; render(); },
+  inicio: () => { stop(); act.mute(); form = null; bank = sorting = false; swap = q = ''; pend = null; if (hash()) go(''); else render(); scrollTo(0, 0); },
   tom: () => { menu.off(); tomSai(); tm = { st: '' }; tomTela(); }, tomouve: tomOuve, tompara: () => tm?.on?.para(),
   tomplay: b => Sound.chord(+b.dataset.v)?.catch?.(() => toast('O celular não deixou tocar. Toque de novo.')),
   formok: () => {
