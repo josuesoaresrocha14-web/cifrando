@@ -297,7 +297,7 @@ const chordLine = (s, l, base) => {
     ult += at.length > 1 ? `<span class="wg">${q}</span>` : q; }
   // acorde depois do fim da letra fica preso à última palavra: sem lugar na linha, os dois descem juntos e o acorde nunca volta para cima da letra
   const end = its.filter(e => e.p === L), fim = ed || end.length ? hole(L, end) : ''; out += end.length && ult ? `<span class="wf">${ult}${fim}</span>` : ult + fim;
-  return `<div class="cl${x.trim() ? '' : ' so'}${hit === l.id ? ' hit' : ''}" data-line="${esc(l.id)}">${out}${ed && l.ev.some(e => e.c) ? '<button class="grab" aria-label="Arrastar todas as cifras desta linha"><i></i></button>' : ''}${ed && !x.trim() ? `<button class="nln" data-a="linha" data-l="${esc(l.id)}">Nova linha</button>` : ''}</div>`;
+  return `<div class="cl${x.trim() ? '' : ' so'}${hit === l.id ? ' hit' : ''}" data-line="${esc(l.id)}">${out}${ed && l.ev.some(e => e.c) ? '<button class="grab" data-a="ponto" aria-label="Linha de acordes: toque para copiar, segure para mover"><i></i></button>' : ''}${ed && !x.trim() ? `<button class="nln" data-a="linha" data-l="${esc(l.id)}">Nova linha</button>` : ''}</div>`;
 };
 // zoom da edição: zm muda o tamanho da letra, das cifras e a largura da folha juntos, para a linha quebrar no mesmo lugar da leitura; acima de 1, a folha anda para os lados
 let zm = 1, pz = null;
@@ -341,9 +341,9 @@ const song = s => {
       ? `<button data-a="tone" data-v="-1" aria-label="Baixar meio tom">−</button><button class="key" data-a="keys" aria-label="Tom ${k}. Escolher outro"><small>Tom</small>${k}</button><button data-a="tone" data-v="1" aria-label="Subir meio tom">+</button><button data-a="capo" data-on="${!!cp}">Capo${cp ? ' ' + cp : ''}</button>`
       : ['min', 'back'].map(v => `<button data-a="me" data-v="${v}" data-on="${pref.me === v}" aria-pressed="${pref.me === v}">${SHORT[v]}</button>`).join('')}<button data-a="fs" aria-label="Mudar tamanho da letra">Aa</button><button data-a="roll" data-on="${!!scrolling}">${scrolling ? 'Parar' : 'Rolar'}</button></div>${sp ? spd() : ''}`;
   const or = s.orig || s.key, info = [s.artist, s.bpm && s.bpm + ' bpm', s.time, 'Tom original ' + or, !mus && !chip_ && k !== or && 'Hoje em ' + k, draft && mus && k !== or && 'Cifras em ' + k, mus && cp && `Capo ${cp}, formas de ${M.move(s.key, n - cp)}`].filter(Boolean).map(esc).join(' · ');
-  const hint = !draft ? '' : `<p class="hint">${mus ? isNew ? 'Toque no “+” ao lado do nome para mudar ou excluir a parte. Se uma linha saiu trocada, toque em “É cifra” ou “É letra”.' : drum() ? 'Toque na letra para colocar uma marcação. ' + HOWTO() + '.' : (inst() ? `Vale só para a aba ${esc(instName())}; o resto segue a Geral. ` : '') + 'Toque para mudar. ' + HOWTO() + '; o ponto move a linha toda. Abaixe a cifra entre duas letras para abrir a palavra. ' + (fine() ? 'Ctrl + roda do mouse dá zoom.' : 'Use dois dedos para o zoom.') + (inCult(s)?.z ? fala(' As vozes mudaram esta música neste culto; aqui aparece a versão da banda, e o que elas mudaram volta depois de salvar.') : '') : blk ? 'Segure e arraste para mudar a ordem, que muda também para os músicos. Toque na voz para trocar a parte inteira.' + (lk() ? fala(' Vale só neste culto.') : '') : fala('Toque no nome da voz para trocar entre Ministro, Back e Todos.') + (lk() ? fala(' Vale só neste culto.') + (boss() ? ' Para corrigir a letra, abra a música pelo Banco.' : '') :  ' O que ficar entre parênteses numa linha aparece como back vocal.')}</p>`;
+  const hint = !draft ? '' : `<p class="hint">${mus ? isNew ? 'Toque no “+” ao lado do nome para mudar ou excluir a parte. Se uma linha saiu trocada, toque em “É cifra” ou “É letra”.' : drum() ? 'Toque na letra para colocar uma marcação. ' + HOWTO() + '.' : (inst() ? `Vale só para a aba ${esc(instName())}; o resto segue a Geral. ` : '') + 'Toque para mudar. ' + HOWTO() + '; no ponto azul, toque para copiar a linha ou segure para mover. Abaixe a cifra entre duas letras para abrir a palavra. ' + (fine() ? 'Ctrl + roda do mouse dá zoom.' : 'Use dois dedos para o zoom.') + (inCult(s)?.z ? fala(' As vozes mudaram esta música neste culto; aqui aparece a versão da banda, e o que elas mudaram volta depois de salvar.') : '') : blk ? 'Segure e arraste para mudar a ordem, que muda também para os músicos. Toque na voz para trocar a parte inteira.' + (lk() ? fala(' Vale só neste culto.') : '') : fala('Toque no nome da voz para trocar entre Ministro, Back e Todos.') + (lk() ? fala(' Vale só neste culto.') + (boss() ? ' Para corrigir a letra, abra a música pelo Banco.' : '') :  ' O que ficar entre parênteses numa linha aparece como back vocal.')}</p>`;
   return top_() + `<div class="bar"><div class="in">${bar}${draft || le ? '' : `<button class="fe" data-a="fe" tabindex="-1"><span>${mus ? wd : 'Editar letra'}</span></button>`}</div></div><main class="in song" style="--fs:${pref.fs}px"><h2>${esc(s.title)}</h2><p class="meta">${info}</p>${draft ? '' : minBar(s)}${hint}${draft && mus && sx() ? `<div class="chk">${[['c', 'Cifras', !pref.sxc], ['o', 'Observações', !pref.sxo]].map(([v, n, on]) => `<label><input type="checkbox" data-a="saxf" data-v="${v}" ${on ? 'checked' : ''}>${n}</label>`).join('')}</div>` : ''}${mus ? draft ? chords(view(s)) : cifra(s) : draft ? lyricEd(s) : lyrics(semTab(cut(s)))}${draft ? '' : `<div class="row"><button class="sm" id="ed0" data-a="${mus ? 'edit' : le ? 'mednew' : 'editask'}">${mus ? wd : le ? 'Criar medley' : 'Editar letra'}</button>${mus ? `${sax || drum() || semC() ? '' : `<button class="sm" data-a="dic" data-on="${!!pref.dic}" aria-pressed="${!!pref.dic}">Ver acordes</button>`}<button class="sm" data-a="apoio">Apoio</button>` : ''}${cid() ? '' : fala('<span class="g"></span><button class="pri" data-a="use">Usar em culto</button>')}</div>`}</main>`
-    + (draft ? `<div class="dock">${mus && pn ? panel() : ''}<div class="in row"><button data-a="undo" ${hist.length ? '' : 'disabled'}>Desfazer</button><button class="pri sv" data-a="save">Salvar</button></div></div>` : walk(s) + MIC());
+    + (draft ? `<div class="dock">${mus && (pn || cop) ? panel() : ''}<div class="in row"><button data-a="undo" ${hist.length ? '' : 'disabled'}>Desfazer</button><button class="pri sv" data-a="save">Salvar</button></div></div>` : walk(s) + MIC());
 };
 // ---------- apoio ----------
 // material geral da música, que só o editor anexa, em materiais/{idDaMusica}: ord = partes na ordem da música; it = [{id, i: instrumento (só nos antigos), g: parte, k: 'tab'|'foto'|'audio', n: nome, key, x | a:{id,n,m,t,name,em}}]
@@ -444,6 +444,14 @@ const inteira = (cl, box, ed) => { const its = [...cl.querySelectorAll('.gap .c>
 const filas = cl => { const out = []; for (const s of cl.querySelectorAll('.s')) { const r = s.getBoundingClientRect(), z = out.at(-1); if (z && (cl.matches('.so') || r.top < z.bottom - 4)) { z.top = Math.min(z.top, r.top); z.bottom = Math.max(z.bottom, r.bottom); z.s.push(s); } else out.push({ n: out.length, top: r.top, bottom: r.bottom, s: [s] }); } return out; };
 const filaAt = (cl, y) => { const d = f => y < f.top ? f.top - y : y > f.bottom ? y - f.bottom : 0; return filas(cl).reduce((a, f) => d(f) < d(a) ? f : a); };
 const cifrasDe = f => f.s.flatMap(s => [...s.querySelectorAll('.c .mv')]);
+// o "+" fica na altura dos acordes, no fim de cada linha que se vê: depois da letra ou do último acorde, o que for mais longe
+const tailP = (l, p) => { const es = l.ev.filter(e => e.p === p && e.o && !e.r); return es.length ? Math.max(...es.map(e => e.o + wide(e))) : 1; };
+const mais = (cl, box, so) => { cl.querySelectorAll('.maisf').forEach(b => b.remove()); if (so) return; const fs = filas(cl), W = box.width, fim = cl.querySelector('.end'); if (!fim) return; fim.style.left = fim.style.top = '';
+  for (const f of fs) { const ult = f.s.at(-1), last = ult.contains(fim), w = f.s.filter(s => s.dataset.g == null).at(-1), cs = cifrasDe(f).map(b => b.getBoundingClientRect()), c0 = f.s[0].querySelector('.c').getBoundingClientRect(); let b = fim;
+    if (!last) { const z = w?.lastElementChild; if (!z || fs[f.n + 1]?.s.every(s => s.contains(fim))) continue; b = document.createElement('button'); b.className = 'maisf'; b.textContent = '+'; b.setAttribute('aria-label', 'Adicionar no fim desta linha'); Object.assign(b.dataset, { a: 'atf', l: cl.dataset.line, p: +z.dataset.p + z.textContent.trimEnd().length }); cl.append(b); }
+    const r = b.getBoundingClientRect(), hi = Math.max(box.left, ...cs.map(c => c.right + 8)), x = Math.min(Math.max(hi, w ? w.getBoundingClientRect().right : 0), box.right - r.width), base = cs.length ? Math.max(...cs.map(c => c.top + c.height / 2)) : c0.bottom - 13 * Math.min(1, zm);
+    if (!last && x < hi) { b.remove(); continue; }
+    if (last) { b.style.left = x - r.left + 'px'; b.style.top = base - r.top - r.height / 2 + 'px'; } else { b.style.left = x - box.left + 'px'; b.style.top = base - box.top - r.height / 2 + 'px'; } } };
 const fit = () => { lado();
   for (const cl of document.querySelectorAll('.sheet .cl')) {
     const box = cl.getBoundingClientRect(), its = [...cl.querySelectorAll('.n>*')];
@@ -464,14 +472,15 @@ const fit = () => { lado();
     for (const r of cl.querySelectorAll('.rf')) { const b = r.firstElementChild, over = b.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 16 : 0); if (over > 0) b.style.marginLeft = -over + 'px'; }
     if (cl.closest('.bat')) for (const x of its) { const v = x.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 16 : 0); if (v > 0) x.style.marginLeft = -v + 'px'; }
     if (its.length > 1) { const put = []; its.map(el => { const c = el.matches('.mv') ? el : el.querySelector('.riff,.rf>span,.mv,em') || el, r = c.getBoundingClientRect(); return { el, row: el.closest('.s').offsetTop, a: r.left, b: r.right, h: r.height + 3 }; }).sort((x, y) => x.row - y.row || x.a - y.a).forEach(x => { let up = 0; for (const y of put) if (y.row === x.row && y.b > x.a - 2 && y.a < x.b + 2) up = Math.max(up, y.up + y.h); x.up = up; put.push(x); }); put.forEach(x => { if (x.up) x.el.style.marginBottom = x.up + 'px'; }); }
-    cl.querySelectorAll('.grab.gfila').forEach(g => g.remove()); const g0 = cl.querySelector('.grab'); if (!g0) continue; let g = null;
+    cl.querySelectorAll('.grab.gfila').forEach(g => g.remove()); if (cl.closest('.ed:not(.bat)')) mais(cl, box, so); if (cop && cl.dataset.line === cop.l) for (const b of cop.so1 ? cl.querySelectorAll(`.mv[data-e="${cop.item.i}"]`) : cifrasDe(filas(cl)[cop.f] || { s: [] })) b.classList.add('on'); const g0 = cl.querySelector('.grab'); if (!g0) continue; let g = null;
     for (const f of filas(cl)) { const all = cifrasDe(f); if (!all.length) continue; if (g) { g = g.cloneNode(true); g.classList.add('gfila'); g0.after(g); } else g = g0; g.dataset.f = f.n;
     // o ponto fica perto da cifra da ponta, no lado com mais espaço livre
     const row = all[0].closest('.s').offsetTop, cs = all.filter(b => b.closest('.s').offsetTop === row).map(b => b.getBoundingClientRect()), lo = Math.min(...cs.map(r => r.left)) - box.left, hi = Math.max(...cs.map(r => r.right)) - box.left, W = box.width, left = lo > W - hi;
     g.classList.toggle('gl', left);
+    const mb = so ? null : [...cl.querySelectorAll('.maisf,.end')].map(b => b.getBoundingClientRect()).find(r => r.top < f.bottom && r.bottom > f.top), bate = x => mb && x + 36 > mb.left - box.left && x < mb.right - box.left;
     // linha cheia dos dois lados: o ponto vai para o maior vazio entre duas cifras
     const o = [...cs].sort((a, b) => a.left - b.left), hole = o.slice(1).map((r, i) => ({ x: o[i].right - box.left, w: r.left - o[i].right })).sort((a, b) => b.w - a.w)[0], low = cs.reduce((a, r) => r.top > a.top ? r : a);
-    g.style.left = (Math.max(lo, W - hi) < 42 && hole?.w > 44 ? hole.x + hole.w / 2 - 18 : left ? Math.max(0, lo - 46) : Math.min(W - 36, hi + 10)) + 'px'; g.style.top = low.top + low.height / 2 - box.top - g.offsetHeight / 2 + 'px';
+    g.style.left = (Math.max(lo, W - hi) < 42 && hole?.w > 44 ? hole.x + hole.w / 2 - 18 : left ? Math.max(0, lo - 46) : Math.min(W - 36, hi + 10)) + 'px'; if (bate(parseFloat(g.style.left))) { const q = mb.right - box.left, v = [lo - 46, q + 2, hole?.w > 44 ? hole.x + hole.w / 2 - 18 : -1, mb.left - box.left - hi > 40 ? hi + 2 : -1].find(x => x >= -8 && x <= W - 34 && !bate(x)); if (v != null) g.style.left = Math.max(0, v) + 'px'; } g.style.top = low.top + low.height / 2 - box.top - g.offsetHeight / 2 + 'px';
     if (so && Math.max(lo, W - hi) < 42 && !(hole?.w > 44)) g.style.top = low.bottom - box.top - 6 + 'px'; // linha cheia só de acordes: o ponto desce, sem encobrir
     }
   }
@@ -558,7 +567,7 @@ const grid = (arr, on) => `<div class="pick chs gr">${arr.map(c => `<button data
 const COPY = '<button class="ico" data-a="cop" aria-label="Copiar" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15H4.500A1.500 1.500 0 0 1 3 13.500v-9A1.500 1.500 0 0 1 4.500 3h9A1.500 1.500 0 0 1 15 4.500V5"/></svg></button>';
 const QUICK = () => drum() ? ['Crescer', 'Pausa', 'Ponte', 'Solo', 'Tribal', 'Só batera'] : ['Parada', 'Segura'];
 const panel = () => {
-  if (cop) return `<div class="in pn"><div class="row nw cbar">${COPY.replace('"false"', '"true" data-on="true"')}<span class="g"><b>Copiar uma vez</b><small>Segure o acorde, a observação ou o ponto da linha e arraste.</small></span></div></div>`;
+  if (cop) { const it = cop.item, nm = it?.e.c ? 'acorde' : it?.e.r ? 'riff' : 'recado', q = !!cop.so1; return `<div class="in pn cbar"><div class="row nw"><span class="g"><b>${q ? `Toque na letra onde o ${nm} entra` : 'Linha copiada. Toque na linha onde quer colar'}</b><small>${q ? '' : 'Troca só os acordes daquela linha. '}Dá para colar em várias.</small></span><button class="pri pok" data-a="poff">Pronto</button></div>${it && cop.its.length ? `<div class="row nw mt"><button data-a="copq" data-v="" data-on="${!q}" aria-pressed="${!q}">Linha toda</button><button data-a="copq" data-v="1" data-on="${q}" aria-pressed="${q}">Só este ${nm}</button></div>` : ''}</div>`; }
   const { l, s: sc } = find(pn.l), tk = baseOf(draft, sc), f = M.field(tk), c = l.ev[pn.e]?.c, sev = f.ext.filter(x => !x.includes('/')), bs = M.bass(tk);
   const tabs = drum() ? '<b class="mk">Marcação</b>' : [['ac', pn.e == null ? 'Adicionar acorde' : 'Acorde'], ['ob', 'Observação']].filter(([v]) => v === 'ac' ? !noC() : !noO()).map(([v, t]) => `<button data-a="ptab" data-v="${v}" data-on="${pn.tab === v}" aria-pressed="${pn.tab === v}">${t}</button>`).join('');
   let body, more = '';
@@ -922,16 +931,19 @@ const act = {
   secdup: b => { mark(); const i = secOf(b), c = clone(draft.sections[i]), n = M.uid(); if (isNew) c.lines.forEach(l => l.id = M.uid()); else { c.of ||= c.id; c.lines.forEach(l => l.id = bare(l.id) + '~' + n); } c.id = n; draft.sections.splice(i + 1, 0, c); render(); toast('Parte repetida logo abaixo'); },
   // tirar a parte de origem quando há repetição: a primeira repetição assume o lugar dela
   secdel: b => { mark(); const a = draft.sections, i = secOf(b), [c] = a.splice(i, 1), j = c.of ? -1 : a.findIndex(x => x.of === c.id); if (j >= 0) a[j] = c; render(); toast('Parte retirada. Toque em Desfazer para voltar.'); },
-  at: b => { if (cop) return toast('Segure e arraste para copiar'); const p = +b.dataset.p, { l } = find(b.dataset.l); sel(l.id, p, null, p >= l.x.length ? tail(l) : 0); show(); },
-  ev: b => { if (cop) return toast('Segure e arraste para copiar'); const { l } = find(b.dataset.l), i = +b.dataset.e; sel(b.dataset.l, Math.min(l.ev[i].p, l.x.length), i); show(); },
-  cop: () => { cop = !cop; render(); },
+  atf: b => { const p = +b.dataset.p, { l } = find(b.dataset.l); sel(l.id, p, null, tailP(l, p)); pn.e = pn.t = null; show(); },
+  ponto: b => copia(b.closest('.cl'), +b.dataset.f),
+  copq: b => { cop.so1 = !!b.dataset.v; render(); },
+  at: b => { const p = +b.dataset.p, { l } = find(b.dataset.l); sel(l.id, p, null, p >= l.x.length ? tail(l) : 0); show(); },
+  ev: b => { const { l } = find(b.dataset.l), i = +b.dataset.e; sel(b.dataset.l, Math.min(l.ev[i].p, l.x.length), i); show(); },
+  cop: () => { const i = pn.tab === 'ac' ? pn.e : pn.t, cl = document.querySelector(`.ed .cl[data-line="${CSS.escape(pn.l)}"]`), b = i != null && cl.querySelector(`.mv[data-e="${i}"]`) || cl.querySelector('.on,.maisf') || cl.querySelector('.s'); copia(cl, b.closest('.s') ? filas(cl).find(f => f.s.includes(b.closest('.s'))).n : 0, i); },
   poff: () => { pn = null; cop = false; render(); },
   ptab: b => { pn.tab = b.dataset.v; pn.more = false; render(); },
   pmore: () => { pn.more = true; render(); const p = $('.pn'); p.scrollTop = p.scrollHeight; },
   pdel: () => { mark(); drop(pn.tab === 'ac' ? pn.e : pn.t); render(); },
   put: b => putEv({ c: b.dataset.v }),
   putch: () => { let v = $('#s-ch').value.trim(); v = v.charAt(0).toUpperCase() + v.slice(1); M.isChord(v) ? putEv({ c: v }) : toast('Não reconheci esse acorde. Ex.: Bm7, D/F#'); },
-  again: () => { pn.e = null; if (pn.p >= find(pn.l).l.x.length) pn.o = tail(find(pn.l).l); pn.more = false; render(); toast('Agora toque no acorde que entra ao lado'); },
+  again: () => { pn.e = null; { const { l } = find(pn.l); if (pn.p >= l.x.length) pn.o = tail(l); else if (pn.o && l.x[pn.p] === ' ') pn.o = tailP(l, pn.p); } pn.more = false; render(); toast('Agora toque no acorde que entra ao lado'); },
   quick: b => { mark(); pn.kind = 'rec'; obsAt(); const { l } = find(pn.l), t = l.ev[pn.t]?.t.trim() || '', v = b.dataset.v; obsText(!t || QUICK().some(x => x.toLowerCase() === t.toLowerCase()) ? v : t + ', ' + v.toLowerCase()); render(); },
   kind: () => { pn.kind = pn.kind === 'riff' ? 'rec' : 'riff'; pn.more = false; obsAt(); render(); if (!has()) $('#ob-x').focus(); },
   // anda uma letra; no espaço entre palavras e no fim da frase, abre ou fecha o vazio
@@ -940,7 +952,7 @@ const act = {
     const { o: _, ...z } = e; l.ev[k] = { ...z, ...at0(p, o) }; pn.p = p; pn.o = o; const y = $('.pn').scrollTop; render(); $('.pn').scrollTop = y; },
   linedel: () => { if (busy) return toast('Espere o áudio terminar'); const { s, i, l } = find(pn.l); if (draft.sections.length < 2 && s.lines.length < 2) return toast('A música precisa ter pelo menos uma linha');
     mark(); const tb = l.ev.filter(soTab), viz = s.lines[i - 1] || s.lines[i + 1]; if (viz) viz.ev.push(...tb.map(e => ({ p: viz.x.length, r: e.r }))); s.lines.splice(i, 1); (draft.h ||= []).push(l.id); if (!s.lines.length) draft.sections.splice(draft.sections.indexOf(s), 1); pn = null; render(); toast('Linha excluída. Toque em Desfazer para voltar.'); },
-  linha: b => { if (cop) return toast('Segure e arraste para copiar'); mark(); const id = criaL(b.dataset.l || pn.l); pn = null; sel(id, 0); show(); },
+  linha: b => { mark(); const id = criaL(b.dataset.l || pn.l); pn = null; sel(id, 0); show(); },
   quebra: () => { const { l } = find(pn.l), e = ordemEv(l), k = e.indexOf(l.ev[pn.e]); if (k < 1) return; mark(); const id = criaL(l.id), n = find(id).l, vao = new Set(e.slice(k)), o0 = lugar(e[k]); n.ev = e.slice(k).map(({ p, o, ...v }, i) => ({ ...v, ...at0(0, Math.max(0, lugar(e[k + i]) - o0)) })); l.ev = l.ev.filter(x => !vao.has(x)); pn = null; render(); toast('Linha quebrada. Toque em Desfazer para voltar.'); },
   audel: () => { mark(); const { l } = find(pn.l), e = l.ev[pn.t], { a: _, ...r } = e.r; if (r.x) l.ev[pn.t] = { ...e, r }; else drop(pn.t); render(); },
   // só no site: acesso atual e sair. A conta fica em nuvem.js
@@ -1039,7 +1051,22 @@ const target = (x, y, cl = lineAt(y)) => {
   if (last && last.s.dataset.g == null && x > last.r.right) { const b = last.s.lastElementChild, t = b.textContent, k = t.trimEnd().length; return out(+b.dataset.p + k, Math.max(1, Math.round((x - last.r.right) / mv.ch) + 1), x, last.r); }
   return pick;
 };
-const mvStart = () => { const m = mv, { b } = m, r = b.getBoundingClientRect(), cl = m.cl = b.closest('.cl'), u = document.createElement('span'); u.style.cssText = 'position:absolute;width:20ch;visibility:hidden'; cl.append(u); m.ch = u.getBoundingClientRect().width / 20; u.remove();
+const chOf = cl => { const u = document.createElement('span'); u.style.cssText = 'position:absolute;width:20ch;visibility:hidden'; cl.append(u); const w = u.getBoundingClientRect().width / 20; u.remove(); return w; };
+// copiar com um toque e colar com outro. cop: l = linha, f = linha da tela, its = acordes dela com a posição, item = só o que foi escolhido, so1 = colar só ele
+const copia = (cl, f, i = null) => { const { l, s } = find(cl.dataset.line), r = cl.getBoundingClientRect(), its = cifrasDe(filas(cl)[f]).map(b => { const q = b.getBoundingClientRect(); return { e: clone(l.ev[+b.dataset.e]), x: q.left - r.left, y: q.top + q.height / 2 - r.top }; });
+  if (!its.length && i == null) return toast('Esta linha não tem acordes para copiar'); cop = { l: l.id, x: l.x, f, its, key: baseOf(draft, s), item: i == null ? null : { i, e: clone(l.ev[i]) }, so1: i != null && (!its.length || !l.ev[i].c) }; pn = null; const y = scrollY; render(); scrollTo(0, y); };
+const colar = (cl, x, y, nova) => { const lid = cl.dataset.line, { l, s } = find(lid), so = !l.x.trim(), f = filaAt(cl, y), k = baseOf(draft, s), r = cl.getBoundingClientRect(), Y = scrollY;
+  const leva = (e, p, o) => { const { p: _, o: __, ...v } = clone(e); if (v.c && k !== cop.key) v.c = M.chord(v.c, M.dist(cop.key, k), k); return { ...v, ...at0(p, o) }; };
+  if (!nova && !cop.so1 && lid === cop.l && f.n === cop.f) return toast('Esta é a linha copiada. Toque em outra');
+  mv = { how: cop.so1 ? 'item' : 'row', ch: chOf(cl) }; let add, out = [];
+  try { if (nova) add = cop.so1 ? [leva(cop.item.e, 0, 0)] : cop.its.map(t => leva(t.e, 0, cop.x.trim() ? Math.max(0, Math.min(40, Math.round((t.x - cop.its[0].x) / mv.ch))) : t.e.o));
+    else if (cop.so1) { const t = target(x, y, cl); if (!t) return; if (t.p >= l.x.length) freeze(l, cl); add = [leva(cop.item.e, t.p, t.o)]; if (cop.item.e.c) out = l.ev.filter(e => e.c && e.p === t.p && (e.o || 0) === t.o); }
+    else { out = cifrasDe(f).map(b => l.ev[+b.dataset.e]); const seen = new Map(), igual = cop.x === l.x && f.n === cop.f || so && !cop.x.trim();
+      add = cop.its.map(t => { if (igual) return leva(t.e, t.e.p, t.e.o); const q = target(r.left + t.x, yDe(null, t, cl, f), cl); let o = q.o; if (q.p >= l.x.length || o) { o = Math.max(o, seen.get(q.p) ?? 0); seen.set(q.p, o + wide(t.e)); } return leva(t.e, q.p, o); }); }
+  } finally { mv = null; }
+  mark(); if (nova) { const id = criaL(lid); find(id).l.ev = add; hit = id; } else { l.ev = [...l.ev.filter(e => !out.includes(e)), ...add]; hit = lid; }
+  render(); scrollTo(0, Y); hit = ''; toast('Colado'); };
+const mvStart = () => { const m = mv, { b } = m, r = b.getBoundingClientRect(), cl = m.cl = b.closest('.cl'); m.ch = chOf(cl);
   m.w.classList.remove('hold'); m.on = true; m.top = scrollY; navigator.vibrate?.(12); document.body.classList.add('moving');
   if (m.how === 'word') { m.w.classList.add('lift'); const q = m.w.previousElementSibling || m.w.parentElement.matches('.wg') && m.w.parentElement.previousElementSibling; m.gap = q && q.matches(`.gap[data-g="${m.w.dataset.w}"]`) ? q : null; m.n = m.n0 = m.gap ? Math.round(m.gap.getBoundingClientRect().width / m.ch) : 0; }
   else { m.g = document.createElement('div'); m.g.className = 'ghosts'; const top = cl.getBoundingClientRect().top;
@@ -1104,7 +1131,7 @@ const dropIt = m => {
   if (t.nova) { const evs = m.its.map(x => a.l.ev[x.i]), x0 = t.cl.getBoundingClientRect().left + 16, o0 = Math.max(0, Math.min(30, Math.round((m.its[0].left + m.dx - x0) / m.ch))), l0 = lugar(evs[0]); mark(); const id = criaL(z.l.id); if (!cop) a.l.ev = a.l.ev.filter(e => !evs.includes(e)); find(id).l.ev = evs.map(e => { const { p, o, ...v } = clone(e); return { ...v, ...at0(0, Math.max(0, Math.min(40, o0 + lugar(e) - l0))) }; }); hit = id; return true; }
   if (m.how === 'row') {
     const f = filas(t.cl)[t.f], mesma = z.l === a.l && t.f === m.f; if (mesma && !cop && Math.abs(m.dx) < 4) return false;
-    if (mesma && cop) { toast('Solte em outra linha, ou no vazio abaixo da última'); return false; }
+    if (mesma && cop) { toast('Solte em outra linha'); return false; }
     const seen = new Map(), src = m.its.map(x => a.l.ev[x.i]), dst = cifrasDe(f).map(b => z.l.ev[+b.dataset.e]), to = m.its.map(x => { const q = target(x.left + m.dx, yDe(m, x, t.cl, f), t.cl), e = a.l.ev[x.i], at = q.p >= z.l.x.length || q.o; let o = q.o; if (at) { o = Math.max(o, seen.get(q.p) ?? 0); seen.set(q.p, o + wide(e)); } const { p: _, o: __, ...v } = clone(e); return { ...v, ...at0(q.p, o) }; });
     mark(); if (!cop) a.l.ev = a.l.ev.filter(e => !src.includes(e)); z.l.ev = [...z.l.ev.filter(e => !dst.includes(e)), ...to]; hit = z.l.id; return true;
   }
@@ -1120,6 +1147,7 @@ let eat = false, tone = null, tap = null;
 document.addEventListener('click', e => { const twice = tap && e.target.closest('.pn') && performance.now() - tap.t < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 30; if (eat || twice) { eat = false; e.stopPropagation(); e.preventDefault(); return; }
   if (e.target.closest('.ed [data-a=ev],.ed [data-a=at]') && e.detail) tap = { t: performance.now(), x: e.clientX, y: e.clientY }; }, true);
 document.addEventListener('pointerdown', () => { eat = false; }, true);
+document.addEventListener('click', e => { const cl = cop && draft && !e.defaultPrevented && e.target.closest('.ed .cl'); if (!cl) return; e.stopPropagation(); e.preventDefault(); const r = e.target.getBoundingClientRect(); colar(cl, e.detail ? e.clientX : r.left, e.detail ? e.clientY : r.top + r.height / 2, !!e.target.closest('.nln')); }, true);
 // excluir pelo Banco: segurar 2 segundos; um balão acima do dedo enche de laranja (não aparece em toque rápido). Só para o editor
 const nowIn = sid => { const w = week(); return [...w.fixed, ...w.extra].filter(c => !over(c) && c.items.some(i => i.s === sid)); };
 const bankDel = sid => { const s = songs.find(x => x.id === sid); if (!s || cid()) return; const l = nowIn(sid).map(c => c.o); ask(`Excluir “${esc(s.title)}”?`, `${l.length ? `Ela está em ${esc(l.join(' e '))} desta semana e sai de lá também. ` : ''}Apaga para todos, com as versões, os áudios e o Apoio. Não dá para desfazer.`, 'bankdelok', 'Excluir', `data-v="${esc(sid)}"`); };
@@ -1139,7 +1167,7 @@ const toneOff = () => { if (!tone) return; clearTimeout(tone.time); tone.el.clas
 document.addEventListener('pointerdown', e => { const el = e.target.closest('[data-tone]'); toneOff(); if (!el || e.button) return; el.classList.add('hold', 'two'); tone = { el, x: e.clientX, y: e.clientY, t: performance.now(), time: setTimeout(() => { navigator.vibrate?.(12); ctx.ed = 1; minTone(el.dataset.tone); }, 2000) }; });
 document.addEventListener('pointermove', e => { if (tone && Math.hypot(e.clientX - tone.x, e.clientY - tone.y) > 12) toneOff(); });
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, toneOff);
-document.addEventListener('pointerdown', e => { if (mv || e.button || !e.target.closest('.ed')) return; const b = e.target.closest('.mv,.grab,.w [data-a=at]'); if (!b) return; const how = b.matches('.mv') ? 'item' : b.matches('.grab') ? 'row' : 'word', w = how === 'word' ? b.closest('.w') : b;
+document.addEventListener('pointerdown', e => { if (mv || e.button || !e.target.closest('.ed')) return; const b = e.target.closest(cop ? '.mv,.grab' : '.mv,.grab,.w [data-a=at]'); if (!b) return; const how = b.matches('.mv') ? 'item' : b.matches('.grab') ? 'row' : 'word', w = how === 'word' ? b.closest('.w') : b;
   mv = { b, w, how, t: performance.now(), id: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, ms: e.pointerType === 'mouse' }; if (!mv.ms) { w.classList.add('hold'); mv.time = setTimeout(mvStart, HE); } });
 document.addEventListener('pointermove', e => { if (!mv || e.pointerId !== mv.id) return; mv.x = e.clientX; mv.y = e.clientY; if (mv.on) { e.preventDefault(); mvTo(); } else { const d = Math.hypot(mv.x - mv.x0, mv.y - mv.y0); if (mv.ms) d > 4 && mvStart(); else if (d > 12) mvEnd(false); } });
 document.addEventListener('pointerup', e => { if (mv && e.pointerId === mv.id) mvEnd(true); });
