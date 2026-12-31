@@ -46,6 +46,9 @@ const bare = k => k.split('~')[0];
 const KEY = /^[A-G][#b]?m?$/;
 // riff é um item da linha, como acorde e recado: {p, o?, r:{i,k,x,key,a}}; o formato antigo (um l.r por linha) vira um item
 const fold = (l, x) => { const g = (Array.isArray(l.g) ? l.g : []).filter(v => v?.n > 0).map(v => ({ p: +v.p || 0, n: Math.min(40, +v.n) })); const ev = [...(l.ev || [])]; if (l.r) { const { p, o, ...r } = l.r; ev.push({ ...at0(p ?? Math.max(0, x.search(/\S|$/)), o), r }); } return { ev, g }; };
+// linha de acordes criada à mão embaixo de outra: o id guarda de qual ela saiu (q_sorteio_origem). Quem já tinha mudado a linha de origem por conta própria não recebe os acordes da nova
+const maeQ = k => /^q_[^_]+_(.+)$/.exec(k)?.[1], maes = k => { const o = []; while ((k = maeQ(k))) o.push(k); return o; }, vaziaQ = l => !!maeQ(l.id) && !l.x.trim() && !l.ev.length;
+const poeL = (l, m) => m[l.id] ? { ...l, ...m[l.id] } : maes(l.id).some(k => m[k]?.ev) ? { ...l, ev: [], g: [] } : l;
 const at0 = (p, o) => o ? { p, o } : { p };
 const cleanL = l => { const x = String(l.x || ''); return { id: l.id, who: vo(l.who), x, ...fold(l, x) }; };
 const cleanS = s => ({ id: s.id, n: nameIn(s), ...(s.m && { m: String(s.m) }), ...(KEY.test(s.k) && { k: s.k }), ...(s.u && { u: 1 }), ...(s.f && { f: s.f > 1 ? 2 : 1 }), ...(+s.px > 0 && { px: Math.min(100, Math.round(+s.px)) }), lines: (s.lines || []).map(cleanL) });
@@ -59,18 +62,19 @@ const clean = d => ({ id: d.id, title: String(d.title || 'Sem título'), artist:
   ...(typeof d.by === 'string' && d.by && { by: d.by }), vs: Object.fromEntries(Object.entries(d.vs || {}).filter(([, v]) => v && typeof v === 'object').map(([k, v]) => [k, cleanV(v, new Map((d.sections || []).flatMap(c => (c.lines || []).map(l => [l.id, String(l.x || '')]))))])),
   ...cleanIn(d.in, new Map()), sections: (d.sections || []).map(cleanS) });
 // ---------- versões ----------
-// tt = títulos e partes mudados só naquela versão, na ordem: {id, n} troca o nome; {id, lid, novo} divide na linha lid; {novo, l, b} parte nova, com uma linha vazia, antes da parte b; {fora} tira parte criada à mão; {id, px} move o título para o lado (0 = esquerda, 100 = direita). j em {id, n} = parte que continua o bloco de cima: leva o nome, sem contar como título posto à mão.
+// tt = títulos e partes mudados só naquela versão, na ordem: {id, n} troca o nome; {id, lid, novo} divide na linha lid; {novo, l, b} parte nova, com uma linha vazia, antes da parte b; {id, lin} linha nova embaixo da linha de origem (maeQ); {fora} tira parte criada à mão; {id, px} move o título para o lado (0 = esquerda, 100 = direita). j em {id, n} = parte que continua o bloco de cima: leva o nome, sem contar como título posto à mão.
 // Quem monta a tela aplica tt nas partes da música antes de tudo, por isso vale igual na cifra, na Voz e em cada instrumento. Repetir a aplicação não muda nada
 const poeTT = (secs, ops) => { secs = secs.map(c => ({ ...c })); for (const o of ops || []) { const at = k => secs.findIndex(c => c.id === k), i = at(o.id);
     if (o.fora) secs = secs.filter(c => c.id !== o.fora);
     else if (o.l) { if (at(o.novo) >= 0) continue; const b = o.b ? at(o.b) : -1, z = secs[b < 0 ? secs.length - 1 : b]; secs.splice(b < 0 ? secs.length : b, 0, { id: o.novo, n: '', ...(z?.m && { m: z.m }), ...(z?.k && { k: z.k }), f: 2, lines: [{ id: o.l, who: 'all', x: '', ev: [], g: [] }] }); }
+    else if (o.lin) { if (secs.some(c => c.lines.some(l => l.id === o.lin))) continue; let j = i, k = -1; for (const m of maes(o.lin)) { const z = secs.findIndex(c => c.lines.some(l => l.id === m)); if (z >= 0) { j = z; k = secs[z].lines.findIndex(l => l.id === m); break; } } if (j < 0) continue; const c = secs[j], L = [...c.lines]; L.splice(k < 0 ? L.length : k + 1, 0, { id: o.lin, who: c.lines[k]?.who || 'all', x: '', ev: [], g: [] }); secs[j] = { ...c, lines: L }; }
     else if (i < 0) continue;
     else if (o.lid) { const c = secs[i], k = c.lines.findIndex(l => l.id === o.lid); if (at(o.novo) >= 0 || k < 1) continue; const { id, n, lines, f, px, ...z } = c; secs[i] = { ...c, lines: lines.slice(0, k) }; secs.splice(i + 1, 0, { id: o.novo, n: '', ...z, lines: lines.slice(k) }); }
     else secs[i] = muda(secs[i], o); } return secs; };
 const muda = (c, o) => { if (!('px' in o)) return nomeia1(c, o.n, o.j); const { px, ...z } = c; return { ...z, ...(+o.px && { px: +o.px }) }; };
 const nomeia1 = (c, n, j) => { const { f, ...z } = c, g = f === 2 ? 2 : n && !j ? 1 : 0; return { ...z, n: n || '', ...(g && { f: g }) }; };
 // a última troca de nome de cada parte vale; parte criada e depois tirada some da lista
-const juntaTT = ops => { let o = []; for (const x of ops) { if (x.fora) { const era = o.some(y => y.l && y.novo === x.fora); o = o.filter(y => y.lid || y.id !== x.fora && y.novo !== x.fora); if (era) continue; } else if (!x.lid && !x.l) o = o.filter(y => y.lid || y.l || y.fora || y.id !== x.id || 'px' in y !== 'px' in x); else if (o.some(y => y.novo === x.novo)) continue; o.push(x); } return o; };
+const juntaTT = ops => { let o = []; for (const x of ops) { if (x.lin) { if (!o.some(y => y.lin === x.lin)) o.push(x); continue; } if (x.fora) { const era = o.some(y => y.l && y.novo === x.fora); o = o.filter(y => y.lid || y.lin || y.id !== x.fora && y.novo !== x.fora); if (era) continue; } else if (!x.lid && !x.l) o = o.filter(y => y.lid || y.lin || y.l || y.fora || y.id !== x.id || 'px' in y !== 'px' in x); else if (o.some(y => y.novo === x.novo)) continue; o.push(x); } return o; };
 const est = (s, v) => { const o = rawV(s, v)?.tt; return o ? { ...s, sections: poeTT(s.sections, o) } : s; };
 const vals = o => Object.values(o || {});
 // tudo o que tem o formato de uma versão: as versões, as camadas delas e as camadas da música
@@ -89,15 +93,15 @@ const comZ = (o, z) => !z ? o : { l: {}, add: [], ...o, ...((o?.w || z.w) && { w
 const own = (s, v) => comZ(own0(s, v), zOf(s)), rawV = (s, v) => comZ(rawV0(s, v), zOf(s));
 // montagem da tela: primeiro as cifras (música, versão, instrumento), depois a ordem das partes, por último as linhas excluídas. Por isso a ordem vale igual para todos
 const st0 = s => ({ secs: s.sections, h: [], cp: {}, us: null });
-const lay = (t, o) => { const secs = t.secs.map(({ u, ...c }) => ({ ...c, ...((o.u ? o.u.includes(c.id) : u) && { u: 1 }), lines: c.lines.map(l => o.l[l.id] ? { ...l, ...o.l[l.id] } : l) }));
+const lay = (t, o) => { const secs = t.secs.map(({ u, ...c }) => ({ ...c, ...((o.u ? o.u.includes(c.id) : u) && { u: 1 }), lines: c.lines.map(l => poeL(l, o.l)) }));
   for (const { b, s: c } of o.add) if (!secs.some(x => x.id === c.id)) { const i = secs.findIndex(x => x.id === b); secs.splice(i < 0 ? secs.length : i, 0, c); }
   return { secs, h: [...t.h, ...(o.h || [])], cp: { ...t.cp, ...Object.fromEntries(Object.entries(o.l).filter(([k]) => k.includes('~'))) }, us: o.u || t.us }; };
 const order = (secs, o, t = {}) => { const rm = new Set(o?.rm || []); if (!o?.q) return rm.size ? secs.filter(c => !rm.has(c.id)) : secs;
-  const by = new Map(secs.map(c => [c.id, c])), out = []; for (const { i, c } of o.q) { const s = by.get(c || i); if (!s || rm.has(i)) continue; const { u, ...z } = s; out.push(c ? { ...z, id: i, of: c, ...(t.us?.includes(i) && { u: 1 }), lines: s.lines.map(l => ({ ...l, id: l.id + '~' + i, ...t.cp?.[l.id + '~' + i] })) } : s); }
+  const by = new Map(secs.map(c => [c.id, c])), out = []; for (const { i, c } of o.q) { const s = by.get(c || i); if (!s || rm.has(i)) continue; const { u, ...z } = s; out.push(c ? { ...z, id: i, of: c, ...(t.us?.includes(i) && { u: 1 }), lines: s.lines.map(l => poeL({ ...l, id: l.id + '~' + i }, t.cp || {})) } : s); }
   // parte que a ordem não conhece (introdução criada depois, por exemplo) fica antes da mesma vizinha; introdução vai para o começo
   const put = new Set(out.map(c => c.id)); for (let k = secs.length - 1; k >= 0; k--) { const c = secs[k]; if (put.has(c.id) || rm.has(c.id)) continue; const n = secs.slice(k + 1).find(x => put.has(x.id)); out.splice(/^intro/i.test(c.n) && !secs.slice(0, k).some(x => put.has(x.id)) ? 0 : n ? out.findIndex(x => x.id === n.id) : out.length, 0, c); put.add(c.id); }
   return out; };
-const fin = (s, t, o) => { const ops = (o?.tt || []).filter(x => x.id && !x.lid), h = new Set(t.h), secs = order(t.secs, o, t).map(c => ops.reduce((c, x) => x.id === c.id || x.id === c.of ? muda(c, x) : c, c)); return { ...s, ...(h.size && { h: t.h }), sections: h.size ? secs.map(c => ({ ...c, lines: c.lines.filter(l => !h.has(l.id)) })).filter(c => c.lines.length || c.f === 2) : secs }; };
+const fin = (s, t, o) => { const ops = (o?.tt || []).filter(x => x.id && !x.lid && !x.lin), h = new Set(t.h), secs = order(t.secs, o, t).map(c => ops.reduce((c, x) => x.id === c.id || x.id === c.of ? muda(c, x) : c, c)); return { ...s, ...(h.size && { h: t.h }), sections: h.size ? secs.map(c => ({ ...c, lines: c.lines.filter(l => !h.has(l.id)) })).filter(c => c.lines.length || c.f === 2) : secs }; };
 const withV = (s, v) => { s = est(s, v); const o = own(s, v); return o ? fin(s, lay(st0(s), o), o) : s; };
 // no Voz, a letra é a da música, com as vozes da versão e sem as linhas que ela excluiu
 const voices = (s, w) => w ? { ...s, sections: s.sections.map(c => ({ ...c, lines: c.lines.map(l => w[l.id] ? { ...l, who: w[l.id] } : l) })) } : s;
@@ -127,9 +131,9 @@ const baseI = (s, v, i) => fin(est(s, v), stI(s, v, i), own(s, v));
 const withI = (s, v, i) => { if (!i) return withV(s, v); s = est(s, v); const o = own(s, v), b = o?.in?.[i], t = stI(s, v, i); return fin(s, b ? lay(t, b) : t, o); };
 // a repetição só guarda o que tiver de diferente da parte de origem; open = linhas que estavam na tela, para saber o que foi excluído
 const twinSig = (d, base) => { const D = new Map(linesOf(d).map(l => [l.id, sig(l)])), B = new Map(linesOf(base).map(l => [l.id, sig(l)])); return k => { const b = B.get(k), s = B.get(bare(k)); return b && s && b !== s ? b : D.get(bare(k)) ?? s; }; };
-const takeI = (d, base, open) => { const was = new Map(linesOf(base).map(l => [l.id, sig(l)])), ids = new Set(base.sections.map(c => c.id)), left = new Set(linesOf(d).map(l => l.id)), seen = new Set(linesOf(open).map(l => l.id)), tw = twinSig(d, base), uu = s => s.sections.filter(c => c.u && ids.has(c.id)).map(c => c.id), h = [...was.keys()].filter(k => !left.has(k) && seen.has(k)), o = { em: iso(new Date()), l: {}, add: [] };
+const takeI = (d, base, open) => { const was = new Map(linesOf(base).map(l => [l.id, sig(l)])), ids = new Set(base.sections.map(c => c.id)), left = new Set(linesOf(d).map(l => l.id)), seen = new Set(linesOf(open).map(l => l.id)), tw = twinSig(d, base), uu = s => s.sections.filter(c => c.u && ids.has(c.id)).map(c => c.id), h = [...was.keys()].filter(k => !left.has(k) && seen.has(k)), sg = new Map(linesOf(d).map(l => [l.id, sig(l)])), o = { em: iso(new Date()), l: {}, add: [] };
   if (h.length) o.h = h; if (JSON.stringify(uu(d)) !== JSON.stringify(uu(base))) o.u = uu(d);
-  d.sections.forEach((c, i) => { if (c.of || ids.has(c.id)) { for (const l of c.lines) if ((c.of ? tw(l.id) : was.get(l.id)) !== sig(l)) o.l[l.id] = { ev: l.ev, g: l.g || [] }; } else if (c.lines.some(l => l.x.trim() || l.ev.length)) o.add.push({ b: d.sections.slice(i + 1).find(x => ids.has(x.id) && !x.of)?.id || '', s: c }); }); return clone(o); };
+  d.sections.forEach((c, i) => { if (c.of || ids.has(c.id)) { const mudou = k => (c.of ? tw(k) : was.get(k)) !== sg.get(k); for (const l of c.lines) if (mudou(l.id) || maes(l.id).some(k => sg.has(k) && mudou(k))) o.l[l.id] = { ev: l.ev, g: l.g || [] }; } else if (c.lines.some(l => l.x.trim() || l.ev.length)) o.add.push({ b: d.sections.slice(i + 1).find(x => ids.has(x.id) && !x.of)?.id || '', s: c }); }); return clone(o); };
 const nil = o => !Object.keys(o.l).length && !o.add.length && !o.h && !o.u;
 const putIn = (v, i, o) => { const { in: x, ...z } = v, y = { ...x }; if (nil(o)) delete y[i]; else y[i] = o; return { ...z, ...(Object.keys(y).length && { in: y }) }; };
 // sax: na edição, a cifra aparece no tom dele; ao salvar, o que mudou volta para o tom da banda
@@ -137,8 +141,8 @@ const shiftAll = (s, n) => { s = clone(s); s.orig ||= s.key; for (const c of s.s
 const openI = (s, v) => { const o = withI(s, v, inst()); if (!sx()) return o; const z = shiftAll(o, sx()); for (const l of linesOf(z)) l.ev = l.ev.map(e => e.c ? { ...e, c: M.simple(e.c) } : e); return z; };
 const backI = (d, now, v) => { if (!sx()) return clone(d); const con = new Map(linesOf(withI(now, v, inst())).map(l => [l.id, l])), seen = new Map(linesOf(openI(now, v)).map(l => [l.id, sig(l)])), o = shiftAll(d, 12 - sx()); o.key = now.key; const raw = new Map(linesOf(d).map(l => [l.id, sig(l)]));
   for (const l of linesOf(o)) if (con.has(l.id) && seen.get(l.id) === raw.get(l.id)) { l.ev = clone(con.get(l.id).ev); l.g = clone(con.get(l.id).g || []); } return o; };
-const takeV = (d, base) => { const ids = new Set(base.sections.map(c => c.id)), tw = twinSig(d, base), v = { em: iso(new Date()), ...(d.h?.length && { h: d.h }), u: d.sections.filter(c => c.u).map(c => c.id), l: {}, add: [] };
-  d.sections.forEach((c, i) => { if (c.of) { for (const l of c.lines) if (tw(l.id) !== sig(l)) v.l[l.id] = { ev: l.ev, g: l.g || [] }; } else if (ids.has(c.id)) c.lines.forEach(l => v.l[l.id] = { ev: l.ev, g: l.g || [] }); else if (c.lines.some(l => l.x.trim() || l.ev.length)) v.add.push({ b: d.sections.slice(i + 1).find(x => ids.has(x.id))?.id || '', s: c }); });
+const takeV = (d, base) => { const ids = new Set(base.sections.map(c => c.id)), tw = twinSig(d, base), sg = new Map(linesOf(d).map(l => [l.id, sig(l)])), v = { em: iso(new Date()), ...(d.h?.length && { h: d.h }), u: d.sections.filter(c => c.u).map(c => c.id), l: {}, add: [] };
+  d.sections.forEach((c, i) => { if (c.of) { const mudou = k => tw(k) !== sg.get(k); for (const l of c.lines) if (mudou(l.id) || maes(l.id).some(k => sg.has(k) && mudou(k))) v.l[l.id] = { ev: l.ev, g: l.g || [] }; } else if (ids.has(c.id)) c.lines.forEach(l => v.l[l.id] = { ev: l.ev, g: l.g || [] }); else if (c.lines.some(l => l.x.trim() || l.ev.length)) v.add.push({ b: d.sections.slice(i + 1).find(x => ids.has(x.id))?.id || '', s: c }); });
   return clone(v); };
 // cifra da Geral salva para todos a partir de uma versão com ordem própria: a música original fica na ordem dela
 const unorder = (d, now, v) => { const o = own(now, v); if (!o?.q && !o?.rm) return d; const by = new Map(d.sections.map(c => [c.id, c])), rm = o.rm || []; d.sections = lay(st0(now), o).secs.map(c => by.get(c.id) || rm.includes(c.id) && now.sections.find(x => x.id === c.id)).filter(Boolean).map(clone); return d; };
@@ -266,7 +270,7 @@ const chordLine = (s, l, base) => {
       const c = [g, ...[...cuts].filter(p => p > g && p < z).sort((i, j) => i - j), z]; q += `<span class="w" data-w="${g}">${c.slice(0, -1).map((p, i) => seg(p, c[i + 1])).join('')}</span>`; });
     out += at.length > 1 ? `<span class="wg">${q}</span>` : q; }
   const end = its.filter(e => e.p === L); if (ed || end.length) out += hole(L, end);
-  return `<div class="cl${x.trim() ? '' : ' so'}${hit === l.id ? ' hit' : ''}" data-line="${esc(l.id)}">${out}${ed && l.ev.some(e => e.c) ? '<button class="grab" aria-label="Arrastar todas as cifras desta linha"><i></i></button>' : ''}</div>`;
+  return `<div class="cl${x.trim() ? '' : ' so'}${hit === l.id ? ' hit' : ''}" data-line="${esc(l.id)}">${out}${ed && l.ev.some(e => e.c) ? '<button class="grab" aria-label="Arrastar todas as cifras desta linha"><i></i></button>' : ''}${ed && !x.trim() ? `<button class="nln" data-a="linha" data-l="${esc(l.id)}">Nova linha</button>` : ''}</div>`;
 };
 // zoom da edição: zm muda o tamanho da letra, das cifras e a largura da folha juntos, para a linha quebrar no mesmo lugar da leitura; acima de 1, a folha anda para os lados
 let zm = 1, pz = null;
@@ -278,12 +282,12 @@ const mix = (s, c, i, prev, btn) => !c.m || c.m === prev?.m ? '' : `<div class="
 const linha1 = (s, c, l) => (l.v > 1 ? chordLine(s, l, baseOf(s, c)).replace(/<\/div>$/, vezes(l.v) + '</div>') : chordLine(s, l, baseOf(s, c))) + doubt(l);
 const volta = (s, c) => (c.u && (f => f ? `<button class="plain fx" data-a="relink" data-s="${esc(c.id)}">Voltar a seguir ${f.S.n === c.n ? 'o primeiro' : '“' + esc(secName(f.S, s.sections)) + '”'}</button>` : '')(leader(draft, c))) || '';
 const chords = s => `<div class="zb${draft && zm > 1 ? ' zi' : ''}"><div class="sheet ${draft ? 'ed' : ''}${drum() ? ' bat' : ''}${sx() && pref.sxc || semC() ? ' noc' : ''}${noO() ? ' noo' : ''}" ${draft ? `style="${zCss()}"` : ''}>` + (draft
-  ? blocos(s).map((b, i, all) => maisP(b) + mix(s, b.segs[0].c, i, all[i - 1]?.segs.at(-1).c, false) + `<section class="sec">${etiq(b)}${nomesDe(b)}${cardTab(b)}${(so => b.segs.map(g => volta(s, g.c) + g.c.lines.slice(g.a + (g.par ? 1 : 0), g.z).filter(l => !so.has(l.id)).map(l => linha1(s, g.c, l)).join('')).join(''))(soTabs(b))}</section>`).join('') + maisP()
+  ? blocos(s).map((b, i, all) => maisP(b) + mix(s, b.segs[0].c, i, all[i - 1]?.segs.at(-1).c, false) + `<section class="sec">${etiq(b)}${nomesDe(b)}${cardTab(b)}${(so => b.segs.map(g => volta(s, g.c) + g.c.lines.slice(g.a + (g.par ? 1 : 0), g.z).filter(l => !so.has(l.id) && (!vaziaQ(l) || isNew || nasceu(l))).map(l => linha1(s, g.c, l)).join('')).join(''))(soTabs(b))}</section>`).join('') + maisP()
   : s.sections.map((c, i) => mix(s, c, i, s.sections[i - 1], boss()) + `<section class="sec">${h3(c)}${c.lines.map(l => linha1(s, c, l)).join('')}</section>`).join('')) + '</div></div>';
 
 // Editar letra mostra só letra: linha sem letra e parte só instrumental ficam guardadas, fora da tela. typed2 = linhas mexidas aqui, que não somem se a pessoa apagar o texto
 let typed2 = new Set();
-const mute1 = l => !l.x.trim() && l.ev.length > 0 && !typed2.has(l.id), sung = c => !c.lines.length || c.lines.some(l => !mute1(l));
+const mute1 = l => !l.x.trim() && (l.ev.length > 0 || vaziaQ(l)) && !typed2.has(l.id), sung = c => !c.lines.length || c.lines.some(l => !mute1(l));
 // duas abas na mesma edição: Frases (linha a linha) e Blocos (partes inteiras: ordem, repetir, tirar, voz)
 let blk = false;
 const shown = s => s.sections.filter(lk() ? c => c.f || c.lines.some(l => l.x.trim()) : c => c.f || sung(c));
@@ -476,6 +480,10 @@ const sel = (lid, p, e, o = 0) => {
   if (!one && pn.t == null && !end) { const i = idx(x => x.t || x.r && !soTab(x)); if (i != null) { pn.t = i; pn.kind = l.ev[i].r ? 'riff' : 'rec'; } }
 };
 // observação do tipo escolhido, na posição escolhida
+// linha de acordes: criar embaixo e quebrar. A linha existe em todas as abas; os acordes, só onde foram postos
+const lugar = e => e.p + (e.o || 0), ordemEv = l => l.ev.filter(e => !soTab(e)).sort((a, b) => a.p - b.p || (a.o || 0) - (b.o || 0));
+const nasceu = l => (draft.op || []).some(o => o.lin === bare(l.id)) || pn?.l === l.id;
+const criaL = lid => { const { s, l } = find(lid), b = bare(lid), id = `q_${M.uid()}_${b}`, root = raizDe(s); for (const c of draft.sections) if (raizDe(c) === root) { const i = c.lines.findIndex(x => bare(x.id) === b); if (i >= 0) c.lines.splice(i + 1, 0, { ...M.line('', l.who), g: [], id: id + c.lines[i].id.slice(b.length) }); } anota({ id: root, lin: id }); return id + lid.slice(b.length); };
 const obsAt = () => { const { l } = find(pn.l), i = l.ev.findIndex(x => Math.min(x.p, l.x.length) === pn.p && (x.o || 0) === pn.o && (pn.kind === 'riff' ? x.r && !soTab(x) : x.t)); pn.t = i < 0 ? null : i; };
 // fim da frase: o próximo acorde entra depois do último
 const wide = e => (e.c || e.t).length + 1;
@@ -483,7 +491,8 @@ const tail = l => { const L = l.x.length, es = l.ev.filter(e => e.p >= L && !e.r
 const show = () => { // a sílaba escolhida nunca fica atrás do painel
   render(); const b = $('.ed .s>.on') || $('.ed .on'), d = $('.dock'); if (!b || !d) return;
   const r = b.getBoundingClientRect(), z = d.getBoundingClientRect().top, t = $('.bar').getBoundingClientRect().bottom;
-  if (r.bottom > z - 14 || r.top < t + 60) scrollBy({ top: r.top - (t + z) / 2, behavior: 'smooth' });
+  const fim = Math.max(r.bottom, b.closest('.cl.so')?.getBoundingClientRect().bottom || 0); // linha de acordes: o + e Nova linha também ficam à vista
+  if (fim > z - 14 || r.top < t + 60) scrollBy({ top: r.top - (t + z) / 2, behavior: 'smooth' });
 };
 const has = () => (pn.tab === 'ac' ? pn.e : pn.t) != null;
 // ---------- partes repetidas: o que muda na primeira muda nas outras com a mesma letra. c.u = parte alterada direto, não segue mais
@@ -528,7 +537,7 @@ const panel = () => {
 ${rf ? ehTab(r) ? '' : `<textarea id="ob-x" data-i="obs" rows="2" spellcheck="false" autocapitalize="characters" aria-label="Notas do riff" placeholder="Notas do riff. Ex.: D E F# A">${esc(r?.x)}</textarea><p class="t">As notas mudam junto com o tom.</p>` : `<input id="ob-x" data-i="obs" maxlength="80" autocomplete="off" enterkeyhint="done" aria-label="${drum() ? 'Marcação' : 'Observação'}" placeholder="${drum() ? 'Escreva o que quiser' : 'Escreva a observação'}" value="${esc(t)}">`}<div id="r-a">${audioBox()}</div>`;
     more = rf ? `<label class="ins"${inst() ? ' hidden' : ''}>Instrumento<select id="ob-i"><option value="">Qualquer um</option>${['Guitarra', 'Violão', 'Teclado', 'Baixo', 'Bateria', ...insL().map(([, x]) => x.n), 'Banda toda', 'Outro'].map(o => `<option ${o === r?.i ? 'selected' : ''}>${o}</option>`).join('')}</select></label>` : '';
   }
-  return `<div class="in pn"><div class="row nw ptop">${tabs}${COPY}<span class="g"></span>${has() ? '<button class="ico del" data-a="pdel" aria-label="Remover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>' : ''}<button class="ico" data-a="poff" aria-label="Fechar painel">✕</button></div>${has() ? '<div class="row nw fino"><button data-a="nudge" data-v="-1" aria-label="Mover um pouco para a esquerda"><svg viewBox="0 0 24 24" width="20" aria-hidden="true"><path fill="currentColor" d="M16 5 7 12l9 7z"/></svg></button><span>Ajuste fino</span><button data-a="nudge" data-v="1" aria-label="Mover um pouco para a direita"><svg viewBox="0 0 24 24" width="20" aria-hidden="true"><path fill="currentColor" d="M8 5l9 7-9 7z"/></svg></button></div>' : ''}${pn.p >= l.x.length && pn.e == null && pn.t == null ? '<button class="sm del ldel" data-a="linedel">Excluir linha</button>' : ''}${!sc.of && !abreB(l) ? '<button class="sm ldel" data-a="corta">Começa outra parte aqui</button>' : ''}${body}${more ? pn.more ? `<div class="row mt">${more}</div>` : '<button class="plain" data-a="pmore">Mais opções</button>' : ''}</div>`;
+  return `<div class="in pn"><div class="row nw ptop">${tabs}${COPY}<span class="g"></span>${has() ? '<button class="ico del" data-a="pdel" aria-label="Remover"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></button>' : ''}<button class="ico" data-a="poff" aria-label="Fechar painel">✕</button></div>${has() ? '<div class="row nw fino"><button data-a="nudge" data-v="-1" aria-label="Mover um pouco para a esquerda"><svg viewBox="0 0 24 24" width="20" aria-hidden="true"><path fill="currentColor" d="M16 5 7 12l9 7z"/></svg></button><span>Ajuste fino</span><button data-a="nudge" data-v="1" aria-label="Mover um pouco para a direita"><svg viewBox="0 0 24 24" width="20" aria-hidden="true"><path fill="currentColor" d="M8 5l9 7-9 7z"/></svg></button></div>' : ''}${pn.p >= l.x.length && pn.e == null && pn.t == null ? '<button class="sm del ldel" data-a="linedel">Excluir linha</button>' + (l.x.trim() && !noC() ? '<button class="sm ldel" data-a="linha">Nova linha de acordes embaixo</button>' : '') : ''}${pn.tab === 'ac' && pn.e != null && !l.x.trim() && ordemEv(l).indexOf(l.ev[pn.e]) > 0 ? '<button class="sm ldel qbr" data-a="quebra">Quebrar a linha aqui</button>' : ''}${!sc.of && !abreB(l) ? '<button class="sm ldel" data-a="corta">Começa outra parte aqui</button>' : ''}${body}${more ? pn.more ? `<div class="row mt">${more}</div>` : '<button class="plain" data-a="pmore">Mais opções</button>' : ''}</div>`;
 };
 const TABS = { Baixo: 'G|----------------|\nD|----------------|\nA|----------------|\nE|----------------|', Guitarra: 'e|----------------|\nB|----------------|\nG|----------------|\nD|----------------|\nA|----------------|\nE|----------------|' };
 const audioBox = () => { if (busy) return `<p>${busy}</p>`; const r = find(pn.l).l.ev[pn.t]?.r?.a; return r ? `<div class="row nw au1"><b class="g">Áudio: ${esc(r.name)} (${clock(r.t)})</b><button class="del" data-a="audel">Tirar</button></div>` : ''; };
@@ -593,6 +602,7 @@ const save = async (force, who) => {
   if (!isNew && !hist.length) return act.cancelok();
   // N = música guardada já com os títulos e partes desta tela: o resto da conta só enxerga o que mudou nas cifras, na letra ou nas vozes
   if (!isNew && now) for (const c of draft.sections.filter(c => c.f === 2 && !c.n.trim() && c.lines.every(l => !l.x.trim() && !l.ev.length))) { draft.sections = draft.sections.filter(x => x !== c); (draft.op ||= []).push({ fora: c.id }); }
+  if (!isNew && draft.op) { const tem = new Set(linesOf(draft).filter(l => l.x.trim() || l.ev.length).map(l => bare(l.id))), sai = new Set(draft.op.filter(o => o.lin && !tem.has(o.lin)).map(o => o.lin)); if (sai.size) { for (const c of draft.sections) c.lines = c.lines.filter(l => !sai.has(bare(l.id))); draft.op = draft.op.filter(o => !sai.has(o.lin)); if (draft.h) draft.h = draft.h.filter(k => !sai.has(bare(k))); } }
   if (!isNew && now && cid() && pref.tab !== 'musicos') return salvaZ(now);
   const op = !isNew && now && draft.op?.length ? draft.op : null, T = !isNew && now ? juntaTT([...(rawV(now, dv)?.tt || []), ...(op || [])]) : [], N = now && T.length ? { ...now, sections: poeTT(now.sections, T) } : now;
   const mus = pref.tab === 'musicos', to = !isNew && mus ? minNow(draft) : '', F = `data-f="${force ? 1 : ''}"`, item = inCult(draft), open0 = !isNew && now && (mus ? openI(N, dv) : vozOpen(N, dv));
@@ -613,7 +623,7 @@ const save = async (force, who) => {
   shut(); let d = draft; pn = null; cop = false;
   if (list || same) { d = clone(now); for (const k of META) d[k] = draft[k]; if (list) { const v = trim(takeV(draft, N)); d.vs = { ...d.vs, ...Object.fromEntries(list.map(m => { const o = now.vs[m] || own(now, dv); return [m, clone({ ...v, ...keepV(o) })]; })) }; } }
   else { d = clone(draft); if (mus && now) unorder(d, N, dv); delete d.h; delete d.op; delete d.fz; if (now) { d.vs = clone(now.vs); if (mus) for (const m of [dv, to]) if (d.vs[m]) { const { tt, ...o } = keepV(d.vs[m]); if (Object.keys(o).length) d.vs[m] = { em: iso(new Date()), l: Object.fromEntries(Object.entries(m === dv ? takeV(draft, N).l : d.vs[m].l).filter(([k]) => k.includes('~'))), add: [], ...o }; else delete d.vs[m]; } } syncV(d, now); }
-  if (!who && !same) for (const s of d.sections) s.lines = s.lines.map(l => ({ ...l, ev: l.ev.map(e => e.t ? { ...e, t: e.t.trim() } : e) })).filter((l, i, a) => l.x.trim() || l.ev.length || s.f === 2 && a.length === 1);
+  if (!who && !same) for (const s of d.sections) s.lines = s.lines.map(l => ({ ...l, ev: l.ev.map(e => e.t ? { ...e, t: e.t.trim() } : e) })).filter((l, i, a) => l.x.trim() || l.ev.length || s.f === 2 && a.length === 1 || usaQ(now, l));
   if (!who && !same) d.sections = d.sections.filter(s => s.lines.length && (s.n.trim() || s.lines.some(l => l.x.trim() || l.ev.length)));
   if (await write(d)) { sweep(new Map([...audios(now), ...added]), audios(d)); added = new Map(); if (isNew) delete my(d).n; const fresh = isNew, p = pend; draft = null; dv = '';
     if (same) {} else if (cid()) { const i = inCult(d), mine = list && i?.m && list.includes(i.m), show = list && !i?.m;
@@ -629,7 +639,7 @@ const salvaTT = async (now, who, T, op) => { const meu = () => { const { k, x, .
   if (who === '*') { let ok = false; const a = { ...comTT(meu(), T), k: now.key, x: textOf({ sections: poeTT(now.sections, T) }) }; await setCult(cid(), l => l.map(x => { if (x.s !== now.id) return x; ok = true; return { ...x, v: '*', a: clone(a) }; })); return ok && JSON.stringify(inCult(now)?.a?.tt || []) === JSON.stringify(cleanQ({ tt: a.tt }).tt || []) && fora(T).every(k => inCult(now).a.rm?.includes(k)); }
   const d = clone(now), list = who ? [].concat(who) : null, soma = v => comTT(v, juntaTT([...(v.tt || []), ...T]));
   if (list) { for (const m of list) d.vs[m] = soma(d.vs[m] || meu()); if (!await write(d)) return false; await afterList(now, list, v => ({ ...soma(v), k: v.k, x: v.x })); return true; }
-  d.sections = poeTT(d.sections, T).map(clone); for (const v of layersOf(d)) { if (v.add) v.add = v.add.filter(a => !fora(T).includes(a.s.id)); for (const a of v.add || []) a.s = poeTT([a.s], T.filter(o => !o.l && !o.lid))[0] || a.s; for (const f of ['rm', 'u']) if (v[f]) for (const o of T) if (o.lid && v[f].includes(o.id)) v[f].push(o.novo); }
+  d.sections = poeTT(d.sections, T).map(clone); for (const v of layersOf(d)) { if (v.add) v.add = v.add.filter(a => !fora(T).includes(a.s.id)); for (const a of v.add || []) a.s = poeTT([a.s], T.filter(o => !o.l && !o.lid && !o.lin))[0] || a.s; for (const f of ['rm', 'u']) if (v[f]) for (const o of T) if (o.lid && v[f].includes(o.id)) v[f].push(o.novo); }
   if (d.vs[dv]) d.vs[dv] = limpo(comTT(d.vs[dv], T)); syncV(d, now); if (!await write(d)) return false; sweep(audios(now), new Map([...audios(d), ...audios(draft)]));
   if (dv === '*' && item?.a?.tt) await setCult(cid(), l => l.map(x => x.s === now.id && x.a ? { ...x, a: limpo(comTT(x.a, T)) } : x)); return true; };
 // além dos títulos, mudou cifra, letra, voz, ordem ou dados da música?
@@ -644,6 +654,7 @@ const afterList = async (now, list, mod) => { const c = cid(), item = inCult(now
   else if (!c) { const p = my(now); if (list.includes(p.m)) delete p.v; else if (!p.m) p.v = list[0]; keep(); } };
 const textOf = s => Object.fromEntries(linesOf(s).map(l => [l.id, l.x]));
 // instrumento: guarda, dentro da versão, só as linhas que ele mudou; a Geral e os outros instrumentos ficam como estavam
+const usaQ = (s, l) => vaziaQ(l) && layersOf(s).some(v => v.l[l.id]?.ev?.length);
 const saveIns = async (now, who, N) => {
   const op = draft.op?.length, i = inst(), nm = instName(), was = withI(N, dv, i), D = backI(draft, N, dv), c = cid(), item = inCult(now), list = who && who !== '*' ? [].concat(who) : null, old = item?.a; shut();
   for (const l of linesOf(D)) l.ev = l.ev.map(e => e.t ? { ...e, t: e.t.trim() } : e);
@@ -667,7 +678,7 @@ const saveVoz = async (now, lyr, N) => {
   let d = clone(now); const was = new Map(linesOf(open).map(l => [l.id, l.who])), orig = new Map(linesOf(now).map(l => [l.id, l.who])), mine = new Map(linesOf(draft).filter(l => was.get(l.id) !== l.who).map(l => [l.id, l.who]));
   if (lyr) { d = clone(draft); d.vs = clone(now.vs); delete d.h; delete d.op; delete d.fz; for (const l of linesOf(d)) if (!mine.has(l.id) && orig.has(l.id)) l.who = orig.get(l.id); }
   else { if (moved) d.sections = clone(order(d.sections, z)); for (const l of linesOf(d)) if (mine.has(l.id)) l.who = mine.get(l.id); }
-  solid(d); for (const s of d.sections) s.lines = s.lines.filter((l, i, a) => l.x.trim() || l.ev.length || s.f === 2 && a.length === 1); d.sections = d.sections.filter(s => s.lines.length); syncV(d, now);
+  solid(d); for (const s of d.sections) s.lines = s.lines.filter((l, i, a) => l.x.trim() || l.ev.length || s.f === 2 && a.length === 1 || usaQ(now, l)); d.sections = d.sections.filter(s => s.lines.length); syncV(d, now);
   if (!await write(d)) return render(); sweep(audios(now), audios(d)); done('Salvo para voz e instrumentistas'); };
 // Voz por um culto: guarda em z só a diferença para a versão da banda
 const salvaZ = async now => { const z0 = inCult(now)?.z || {}, o = rawV0(now, dv), tt = juntaTT([...(z0.tt || []), ...(draft.op || [])]).filter(x => !x.fora), base = cutO(now, comZ(o, { tt })), D = draft.sections, fica = new Set(D.map(c => c.id));
@@ -890,6 +901,8 @@ const act = {
     const { o: _, ...z } = e; l.ev[k] = { ...z, ...at0(p, o) }; pn.p = p; pn.o = o; const y = $('.pn').scrollTop; render(); $('.pn').scrollTop = y; },
   linedel: () => { if (busy) return toast('Espere o áudio terminar'); const { s, i, l } = find(pn.l); if (draft.sections.length < 2 && s.lines.length < 2) return toast('A música precisa ter pelo menos uma linha');
     mark(); const tb = l.ev.filter(soTab), viz = s.lines[i - 1] || s.lines[i + 1]; if (viz) viz.ev.push(...tb.map(e => ({ p: viz.x.length, r: e.r }))); s.lines.splice(i, 1); (draft.h ||= []).push(l.id); if (!s.lines.length) draft.sections.splice(draft.sections.indexOf(s), 1); pn = null; render(); toast('Linha excluída. Toque em Desfazer para voltar.'); },
+  linha: b => { if (cop) return toast('Segure e arraste para copiar'); mark(); const id = criaL(b.dataset.l || pn.l); pn = null; sel(id, 0); show(); },
+  quebra: () => { const { l } = find(pn.l), e = ordemEv(l), k = e.indexOf(l.ev[pn.e]); if (k < 1) return; mark(); const id = criaL(l.id), n = find(id).l, vao = new Set(e.slice(k)), o0 = lugar(e[k]); n.ev = e.slice(k).map(({ p, o, ...v }, i) => ({ ...v, ...at0(0, Math.max(0, lugar(e[k + i]) - o0)) })); l.ev = l.ev.filter(x => !vao.has(x)); pn = null; render(); toast('Linha quebrada. Toque em Desfazer para voltar.'); },
   audel: () => { mark(); const { l } = find(pn.l), e = l.ev[pn.t], { a: _, ...r } = e.r; if (r.x) l.ev[pn.t] = { ...e, r }; else drop(pn.t); render(); },
   // só no site: acesso atual e sair. A conta fica em nuvem.js
   conta: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [['sair', '', 'Sair', false]], `<p>${boss() ? 'Editor' : 'Grupo'}</p>`); },
@@ -1024,6 +1037,8 @@ const mvTo = () => { const m = mv, dx = m.x - m.x0, dy = m.y - m.y0; if (Math.hy
   if (m.how === 'row') { const r = m.cl.getBoundingClientRect(), lo = Math.min(0, r.left + 16 - Math.min(...m.its.map(x => x.left))), hi = Math.max(0, r.right - 16 - Math.max(...m.its.map(x => x.right))); m.dx = Math.max(lo, Math.min(hi, m.dx)); }
   if (m.how === 'item') m.g.style.transform = `translate(${dx}px,${dy}px)`;
   if (m.how === 'item' && m.b.closest('.c') && opening(m)) { m.bars[0].style.display = 'none'; return; }
+  const nv = (m.how === 'item' || cop) && cl?.matches('.so') && !cl.nextElementSibling && m.y > cl.getBoundingClientRect().bottom + 4 && m.y < cl.getBoundingClientRect().bottom + 90; document.querySelectorAll('.cl.desce').forEach(c => (!nv || c !== cl) && c.classList.remove('desce'));
+  if (nv) { cl.classList.add('desce'); document.querySelectorAll('.cl.over').forEach(c => c.classList.remove('over')); m.bars.forEach(d => d.style.display = 'none'); lupa(m); m.to = { cl, nova: true }; m.g.style.transform = `translate(${m.dx}px,${dy}px)`; return; }
   m.to = m.how === 'row' ? { cl } : target(m.its[0].left + dx, m.y, cl);
   m.g.style.transform = `translate(${m.dx}px,${dy}px)`;
   document.querySelectorAll('.cl.over').forEach(c => c !== m.to?.cl && c.classList.remove('over')); if (!m.to) { lupa(m); return; } m.to.cl.classList.add('over');
@@ -1045,9 +1060,10 @@ const dropIt = m => {
   if (m.op) { const { p, n, lid } = m.op, z = find(lid), i = m.its[0].i; mark(); const { p: _, o: __, ...v } = clone(a.l.ev[i]), w = { ...v, ...at0(p, Math.max(.2, Math.round(n - m.b.offsetWidth / m.ch) / 2)) };
     if (cop) z.l.ev.push(w); else if (a.l === z.l) a.l.ev[i] = w; else { a.l.ev.splice(i, 1); z.l.ev.push(w); } z.l.g = [...(z.l.g || []).filter(v => v.p !== p), { p, n }]; hit = z.l.id; return true; }
   const t = m.to, z = t && find(t.cl.dataset.line); if (!z) return false;
+  if (t.nova) { const evs = m.its.map(x => a.l.ev[x.i]), x0 = t.cl.getBoundingClientRect().left + 16, o0 = Math.max(0, Math.min(30, Math.round((m.its[0].left + m.dx - x0) / m.ch))), l0 = lugar(evs[0]); mark(); const id = criaL(z.l.id); if (!cop) a.l.ev = a.l.ev.filter(e => !evs.includes(e)); find(id).l.ev = evs.map(e => { const { p, o, ...v } = clone(e); return { ...v, ...at0(0, Math.max(0, Math.min(40, o0 + lugar(e) - l0))) }; }); hit = id; return true; }
   if (m.how === 'row') {
     if (z.l === a.l && !cop && Math.abs(m.dx) < 4) return false;
-    if (z.l === a.l && cop) { toast('Solte em outra linha para copiar'); return false; }
+    if (z.l === a.l && cop) { toast('Solte em outra linha, ou no vazio abaixo da última'); return false; }
     const r = t.cl.getBoundingClientRect(), seen = new Map(), to = m.its.map(x => { const q = target(x.left + m.dx, r.top + Math.min(x.y, r.height - 6), t.cl), e = a.l.ev[x.i], at = q.p >= z.l.x.length || q.o; let o = q.o; if (at) { o = Math.max(o, seen.get(q.p) ?? 0); seen.set(q.p, o + wide(e)); } const { p: _, o: __, ...v } = clone(e); return { ...v, ...at0(q.p, o) }; });
     mark(); if (z.l !== a.l && !cop) a.l.ev = a.l.ev.filter(e => !e.c); z.l.ev = [...z.l.ev.filter(e => !e.c), ...to]; hit = z.l.id; return true;
   }
@@ -1414,7 +1430,7 @@ const umTitulo = s => { const tab = comTab(), out = []; let secs = s.sections.ma
       if (tab && c.tt && !q && seq(a).includes(seq(c))) continue; if (tab && a.tt && (canta(c) && !INI.test(n) || !q && seq(c).includes(seq(a)))) { a.lines = [...c.lines]; delete a.tt; delete a.tb; continue; }
       a.lines.push(...c.lines); if (a.lines.length) delete a.tb; continue; } out.push(c); if (n) dono = c; else if (canta(c) || !dono || out.at(-2) !== dono) dono = null; }
   return { ...s, sections: out }; };
-const semVazia = s => ({ ...s, sections: s.sections.map(c => c.f || c.n.trim() && c.lines.every(l => !l.x.trim() && !l.ev.length) ? { ...c, lines: c.lines.filter(l => l.x.trim() || l.ev.length) } : c) });
+const semVazia = s => ({ ...s, sections: s.sections.map(c => c.lines.some(vaziaQ) ? { ...c, lines: c.lines.filter(l => !vaziaQ(l)) } : c).map(c => c.f || c.n.trim() && c.lines.every(l => !l.x.trim() && !l.ev.length) ? { ...c, lines: c.lines.filter(l => l.x.trim() || l.ev.length) } : c) });
 const cifra = s => { const r = separa(view(s)); r.s = avisos(r.s); if (easy() && !sx() && !drum()) return chords(direta(r.s)); if (!comTab()) r.s.sections.forEach(c => delete c.tb); return chords(umTitulo(r.s)) + campoTab(s, r.partes); };
 document.addEventListener('toggle', e => { const d = e.target; if (d.classList?.contains('tabs')) { if (d.open) tabAberta = d.dataset.s; else if (tabAberta === d.dataset.s) tabAberta = ''; } }, true);
 // ao colar: emenda os bloquinhos antes da leitura, para "B|10|" não virar letra
