@@ -24,7 +24,7 @@ button,.bt{display:block;width:100%;min-height:52px;margin-top:10px;border:0;bor
 <textarea id="tx" readonly hidden aria-label="Texto para copiar"></textarea>
 <section id="err" hidden><h2>A música veio errada?</h2><p>Copie o que chegou e cole na conversa com o Claude.</p><button type="button" id="ce">Copiar o que chegou</button></section>
 <p class="sw"><a href="#" data-k="cel">iPhone</a><a href="#" data-k="and">Android</a><a href="#" data-k="pc">Computador</a><a href="./">Abrir o app</a></p></main>
-<script src="botao.js"></script><script>
+<script src="botao.js?v=fdff2c8b"></script><script>
 const $=i=>document.getElementById(i),code=BOTAO(new URL('./',location.href).href.split('#')[0]);ua=navigator.userAgent;let k=/Android/.test(ua)?'and':/iPhone|iPad/.test(ua)||navigator.maxTouchPoints>1&&/Mac/.test(ua)?'cel':'pc';
 const show=()=>{for(const x of['cel','and','pc'])$(x).hidden=x!==k;document.querySelectorAll('[data-k]').forEach(a=>a.hidden=a.dataset.k===k)};show();document.querySelectorAll('[data-k]').forEach(a=>a.onclick=e=>{e.preventDefault();k=a.dataset.k;show();scrollTo(0,0)});$('bm').href=code;$('bm').onclick=e=>{e.preventDefault();alert('Arraste o botão para a barra de favoritos.')};
 const cp=async(b,t)=>{try{await navigator.clipboard.writeText(t);b.textContent='Copiado'}catch{$('tx').hidden=false;$('tx').value=t;$('tx').select()}};$('cp').onclick=()=>cp($('cp'),code);$('ca').onclick=()=>cp($('ca'),code);const last=localStorage.getItem('recebido');$('err').hidden=!last;$('ce').onclick=()=>cp($('ce'),last);
