@@ -1049,6 +1049,9 @@ const start = async d => {
   try {
     db = await window.claude?.use?.('db') ?? null;
     if (!db) return fail();
+    const rec = window.LOUVOR?.recebe?.(); // cifra vinda do favorito "Enviar para o app"
+    if (rec === 'grupo') toast('Para receber a cifra, saia e entre com a senha de editor');
+    else if (rec) { form = { title: rec.t, artist: rec.a, raw: rec.x }; if (rec.t && M.parse(rec.x).length) act.formok(); else { render(); toast('Complete o que faltou e continue'); } }
     db.collection('cultos').onSnapshot(snap => {
       if (!snap.docs.length && snap.metadata?.fromCache) return;
       cultsOk = true; grade = cleanG(clone(snap.docs.find(x => x.id === 'grade')?.data() || {})); cults = snap.docs.filter(x => x.id !== 'grade').map(x => cleanC({ ...clone(x.data()), id: x.id })); if (!draft && !form && document.activeElement?.id !== 'q') render();
