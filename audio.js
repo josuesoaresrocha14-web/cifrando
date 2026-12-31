@@ -48,42 +48,75 @@ const Sound = (() => {
     }));
     const u = URL.createObjectURL(new Blob(parts, { type: a.m || 'audio/mpeg' })); urls.set(a.id, u); return u;
   };
-  // ---------- tom pelo canto ----------
-  // altura de cada instante (YIN), em semitons; null onde não há voz clara
-  const pitches = async (f, rate) => {
-    const W = 700, HOP = 256, lo = Math.floor(rate / 1000), hi = Math.ceil(rate / 70), out = [], d = new Float32Array(hi + 1); let top = 0; const e = [];
-    for (let i = 0; i + W + hi < f.length; i += HOP) { let v = 0; for (let j = 0; j < W; j += 2) v += f[i + j] ** 2; e.push(v); if (v > top) top = v; }
-    for (let k = 0; k < e.length; k++) {
-      if (k % 150 === 149) await new Promise(r => setTimeout(r));
-      if (e[k] < top * .004) { out.push(null); continue; }
-      const i = k * HOP; let sum = 0, t = 0;
-      for (let l = 1; l <= hi; l++) { let v = 0; for (let j = 0; j < W; j++) { const x = f[i + j] - f[i + j + l]; v += x * x; } sum += v; d[l] = sum ? v * l / sum : 1; }
-      for (let l = lo; l < hi; l++) if (d[l] < .18) { while (l + 1 < hi && d[l + 1] < d[l]) l++; t = l; break; }
-      if (!t) { out.push(null); continue; }
-      const a = d[t - 1], b = d[t], c = d[t + 1], q = a + c - 2 * b, p = t + (q ? (a - c) / 2 / q : 0); out.push(69 + 12 * Math.log2(rate / p / 440));
-    }
-    return { m: out, dt: HOP / rate };
+  // ---------- descobrir o tom pelo canto (sem IA, tudo no aparelho) ----------
+  const RT = 11025, W = 700, HOP = 256, DT = HOP / RT, LO = Math.floor(RT / 1000), HI = Math.ceil(RT / 70), NEED = W + HI + 1, D = new Float32Array(HI + 1);
+  // altura de um instante (YIN), em semitons, e o volume; p null onde não há nota clara
+  const frame = (f, i) => {
+    let e = 0, sum = 0, t = 0; for (let j = 0; j < W; j += 2) e += f[i + j] ** 2; e = e * 2 / W; if (e < 1e-7) return { p: null, e };
+    for (let l = 1; l <= HI; l++) { let v = 0; for (let j = 0; j < W; j++) { const x = f[i + j] - f[i + j + l]; v += x * x; } sum += v; D[l] = sum ? v * l / sum : 1; }
+    for (let l = LO; l < HI; l++) if (D[l] < .18) { while (l + 1 < HI && D[l + 1] < D[l]) l++; t = l; break; }
+    if (!t) return { p: null, e }; const a = D[t - 1], b = D[t], c = D[t + 1], q = a + c - 2 * b; return { p: 69 + 12 * Math.log2(RT / (t + (q ? (a - c) / 2 / q : 0)) / 440), e };
   };
-  const PMAJ = [5, 2, 3.5, 2, 4.5, 4, 2, 4.5, 2, 3.5, 1.5, 4], PMIN = [5, 2, 3.5, 4.5, 2, 4, 2, 4.5, 3.5, 2, 1.5, 4];
+  // notas cantadas: trechos firmes, sem vibrato nem escorregão. {x: altura, t: duração, a: início}
+  const notas = fr => {
+    const es = fr.map(x => x.e).sort((a, b) => a - b), top = es[es.length * .95 | 0] || 0, ps = fr.map(x => x.e > top * .01 ? x.p : null), alto = fr.filter(x => x.e > top * .05).length, voz = fr.filter((x, i) => x.e > top * .05 && ps[i] != null).length;
+    const sm = ps.map((x, i) => { if (x == null) return null; let s = 0, n = 0; for (let j = i - 4; j <= i + 4; j++) if (ps[j] != null && Math.abs(ps[j] - x) < 1.6) { s += ps[j]; n++; } return n >= 5 ? s / n : null; }).map((x, i, v) => x == null || Math.abs((v[i + 2] ?? x) - (v[i - 2] ?? x)) > .4 ? null : x); // a média de 0,2 s apaga o vibrato; o que ainda anda depressa é escorregão
+    const l = []; let c = null; const poe = (v, a) => { // duas notas vizinhas ligadas (Si, Dó) viram duas, não uma no meio
+      let k = 0, d = .55; for (let i = 5; i <= v.length - 5; i++) { const m = z => z.reduce((x, y) => x + y) / z.length, q = Math.abs(m(v.slice(0, i)) - m(v.slice(i))); if (q > d) { d = q; k = i; } } if (k) { poe(v.slice(0, k), a); return poe(v.slice(k), a + k); }
+      if (v.length * DT >= .09) l.push({ x: [...v].sort((a, b) => a - b)[v.length >> 1], t: v.length * DT, a: a * DT }); };
+    const fim = () => { if (c) poe(c.v, c.a); c = null; };
+    sm.forEach((x, i) => { if (x == null) { if (c && i - c.e > 2) fim(); return; } if (c && Math.abs(x - c.m) > .55) fim(); if (!c) c = { v: [], m: x, a: i }; c.v.push(x); c.m += (x - c.m) / Math.min(8, c.v.length); c.e = i; }); fim();
+    return { l, top, voz, limpo: alto ? voz / alto : 0 };
+  };
+  const PMAJ = [5, 2, 3.5, 2, 4.5, 4, 2, 4.5, 2, 3.5, 1.5, 4], PMIN = [5, 2, 3.5, 4.5, 2, 4, 2, 4.5, 3.5, 2, 1.5, 4], pc = n => (n % 12 + 12) % 12;
   const corr = (a, b) => { const u = a.reduce((x, y) => x + y) / 12, v = b.reduce((x, y) => x + y) / 12; let n = 0, p = 0, q = 0; for (let i = 0; i < 12; i++) { n += (a[i] - u) * (b[i] - v); p += (a[i] - u) ** 2; q += (b[i] - v) ** 2; } return n / Math.sqrt(p * q || 1); };
-  // devolve os 3 tons mais prováveis: {l: [{n: 0 a 11, min}], weak}
-  const keyOf = async (f, rate) => {
-    const { m, dt } = await pitches(f, rate), ok = m.map((x, i) => x != null && [i - 2, i - 1, i + 1, i + 2].every(j => m[j] != null && Math.abs(m[j] - x) < .7)); // só notas firmes, sem os escorregões
-    let sx = 0, sy = 0; m.forEach((x, i) => { if (ok[i]) { sx += Math.cos(2 * Math.PI * x); sy += Math.sin(2 * Math.PI * x); } });
-    const off = Math.atan2(sy, sx) / 2 / Math.PI, notes = []; let cur = null; // afinação de quem canta sem instrumento
-    m.forEach((x, i) => { const n = ok[i] ? Math.round(x - off) : null; if (n == null) { if (cur && i - cur.e > 4) cur = null; return; } if (cur && cur.n === n) { cur.e = i; cur.c++; } else notes.push(cur = { n, e: i, c: 1 }); });
-    const real = notes.filter(x => x.c * dt >= .09), h = Array(12).fill(0), pc = n => (n % 12 + 12) % 12;
-    for (const x of real) h[pc(x.n)] += Math.min(1.2, x.c * dt); const last = real.length ? pc(real.at(-1).n) : -1, first = real.length ? pc((real.find(x => x.c * dt >= .35) || real[0]).n) : -1, total = h.reduce((a, b) => a + b, 0);
-    if (total < 2 || real.length < 4) return { l: [], weak: true };
-    const all = []; for (let n = 0; n < 12; n++) for (const min of [false, true]) { const r = h.map((_, i) => h[(i + n) % 12]), P = min ? PMIN : PMAJ, S = min ? [1, 4, 6, 9] : [1, 3, 6, 8, 10], out = S.reduce((a, i) => a + r[i], 0) / total;
-      all.push({ n, min, p: corr(r, P) - out * 1.2 + (first === n ? 0.05 : first === (n + 7) % 12 ? 0.04000000000000001 : 0) + (last === n ? 0.14 : last === (n + 7) % 12 || last === (n + (min ? 3 : 4)) % 12 ? 0.08 : 0) }); }
-    all.sort((a, b) => b.p - a.p); return { l: all.slice(0, 3).map(({ n, min }) => ({ n, min })), weak: total < 4 || h.filter(x => x > total * .03).length < 4 };
+  // Compara as notas com as 12 escalas maiores naturais. Devolve g (grau) e l (tons, 0 = Dó, o mais provável primeiro):
+  // 1 = tom definido; 2 = dúvida (l vazio: faltou nota para sugerir); 3 = semitonou, sem precisão; 0 = não ouviu bem
+  const decide = fr => {
+    const { l, top, voz, limpo } = notas(fr); if (top < 4e-6 || voz * DT < 1 || limpo < .4) return { g: 0, l: [], voz: voz * DT };
+    const seg = l.reduce((a, x) => a + x.t, 0); for (const x of l) x.w = (x.t < .15 ? .05 : .15) + Math.min(1, x.t); // nota sustentada pesa mais que a de passagem
+    // quem canta sem referência sobe ou desce aos poucos: a afinação é acompanhada ao longo do canto, e o que vale é a distância entre as notas
+    const peso = l.reduce((a, x) => a + x.w, 0), T = Math.max(8, l.at(-1)?.a || 0); let conc = 0, anda = 0, base = 0, nota = -1;
+    for (let v = -30; v <= 30; v++) { const k = v / 20; let a = 0, b = 0; for (const x of l) { const f = 2 * Math.PI * (x.x - k * x.a / T); a += x.w * Math.cos(f); b += x.w * Math.sin(f); } const c = Math.hypot(a, b) / (peso || 1); if (c - Math.abs(k) * .12 > nota) { nota = c - Math.abs(k) * .12; conc = c; anda = k; base = Math.atan2(b, a) / 2 / Math.PI; } }
+    for (const x of l) { x.y = x.x - base - anda * x.a / T; x.n = Math.round(x.y); }
+    if (l.length < 4 || seg < 2.5) return { g: 2, l: [], voz: seg };
+    const giro = Math.round(base + anda * l.at(-1).a / T / 2), h = Array(12).fill(0); for (const x of l) h[pc(x.n)] += x.w;
+    // mesmo caminho (mesma nota antes ou depois), chegando ora numa nota, ora na vizinha: vale a que se repete mais, a outra foi semitonada
+    const via = {}, ch = (i, d, n) => l[i + d] ? d + ':' + (l[i + d].n) + ':' + n : ''; l.forEach((x, i) => { for (const d of [-1, 1]) { const k = ch(i, d, x.n); if (k) via[k] = (via[k] || 0) + x.w; } });
+    const longe = y => { const z = (y % 12 + 12) % 12; return Math.min(...[0, 2, 4, 5, 7, 9, 11, 12].map(g => Math.abs(z - g))); }; // distância até a nota mais próxima da escala
+    const acid = (i, v) => [-1, 1].some(d => { const a = ch(i, d, l[i].n); return a && (via[ch(i, d, v)] || 0) > via[a] * 1.3; });
+    const ult = pc(l.findLast(x => x.t >= .2)?.n ?? l.at(-1).n), pri = pc((l.find(x => x.t >= .35) || l[0]).n);
+    const all = Array.from({ length: 12 }, (_, k) => { let pen = 0, out = 0; l.forEach((x, i) => { const d = longe(x.y - k); if (d < .3) return; const p = x.w * Math.min(1, (d - .3) / .5); out += p; pen += p * (acid(i, x.n - 1) || acid(i, x.n + 1) ? .5 : 1); });
+      const r = h.map((_, i) => h[(i + k) % 12]), m = h.map((_, i) => h[(i + k + 9) % 12]), rep = n => ({ 0: 1, 9: .8, 4: .45, 7: .45 })[pc(n - k)] || 0; // repouso: tônica, ou a tônica da relativa menor
+      return { k, pen, out: out / peso, s: Math.max(corr(r, PMAJ), corr(m, PMIN)) + .18 * rep(ult) + .06 * rep(pri) }; });
+    // lim: quanto a nota que decide precisa aparecer; voz afinada precisa de menos, voz que oscila precisa de mais
+    // dois tons vizinhos só diferem numa nota (quarto grau de um, sétimo do outro). Ficam os que nenhuma nota firme descartou
+    const min = Math.min(...all.map(x => x.pen)), lim = Math.max(.45, Math.min(.9, peso * .03)) * (2 - 1.6 * conc), fica = all.filter(x => x.pen - min < lim).sort((a, b) => b.s - a.s), um = fica[0];
+    if (conc < .3 || um.out > .15) return { g: 3, l: [], voz: seg };
+    return { g: fica.length === 1 ? 1 : 2, l: fica.slice(0, 2).map(x => pc(x.k + giro)), n: fica.length, voz: seg };
   };
+  // a mesma análise serve ao arquivo e ao microfone: recebe o som aos pedaços
+  const escuta = () => { let f = new Float32Array(0), at = 0; const fr = [];
+    return { fr, async mais(x) { const n = new Float32Array(f.length - at + x.length); n.set(f.subarray(at)); n.set(x, f.length - at); f = n; at = 0; let c = 0; for (; at + NEED < f.length; at += HOP) { fr.push(frame(f, at)); if (++c % 100 === 0) await new Promise(r => setTimeout(r)); } }, ve: () => decide(fr) }; };
+  const keyOf = async f => { const e = escuta(); await e.mais(f); return e.ve(); };
+  const filtro = (ctx, src) => { const a = ctx.createBiquadFilter(), b = ctx.createBiquadFilter(); a.type = 'highpass'; a.frequency.value = 70; b.type = 'lowpass'; b.frequency.value = 1200; src.connect(a); a.connect(b); return b; };
   const key = async file => {
     const ctx = new (window.AudioContext || webkitAudioContext)(); let buf; try { buf = await ctx.decodeAudioData(await file.arrayBuffer()); } finally { ctx.close(); }
-    const RT = 11025, t = Math.min(40, buf.duration), off = new OfflineAudioContext(1, Math.ceil(t * RT), RT), src = off.createBufferSource(), a = off.createBiquadFilter(), b = off.createBiquadFilter();
-    a.type = 'highpass'; a.frequency.value = 70; b.type = 'lowpass'; b.frequency.value = 1200; src.buffer = buf; src.connect(a); a.connect(b); b.connect(off.destination); src.start();
-    return keyOf((await off.startRendering()).getChannelData(0), RT);
+    const off = new OfflineAudioContext(1, Math.ceil(Math.min(60, buf.duration) * RT), RT), src = off.createBufferSource(); src.buffer = buf; filtro(off, src).connect(off.destination); src.start();
+    return keyOf((await off.startRendering()).getChannelData(0));
+  };
+  // microfone ao vivo: avisa a cada passo (diz) e para sozinho quando o tom se confirma. Nada é gravado
+  const ouve = async (diz, nivel, fim) => {
+    const ctx = new (window.AudioContext || webkitAudioContext)(); ctx.resume?.(); let st; // aberto ainda no toque, como o iPhone pede
+    try { st = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); } catch (e) { ctx.close(); throw e; }
+    await ctx.resume?.(); const e = escuta(), no = ctx.createScriptProcessor(4096, 1, 1), passo = ctx.sampleRate / RT; let fila = [], pos = 0, on = true, t = 0, igual = 0, ultimo = null, lendo = false;
+    filtro(ctx, ctx.createMediaStreamSource(st)).connect(no); no.connect(ctx.destination);
+    const solta = () => { on = false; no.onaudioprocess = null; st.getTracks().forEach(x => x.stop()); ctx.close(); };
+    const acaba = () => { if (!on) return; solta(); fim(e.ve()); };
+    no.onaudioprocess = ev => { const x = ev.inputBuffer.getChannelData(0), o = []; let v = 0; for (; pos < x.length - 1; pos += passo) { const i = pos | 0, y = x[i] + (x[i + 1] - x[i]) * (pos - i); o.push(y); v += y * y; } pos -= x.length; if (pos < 0) pos = 0; fila.push(...o); t += x.length / ctx.sampleRate; nivel(Math.sqrt(v / (o.length || 1))); if (fila.length > RT * 1.2 && !lendo) le(); };
+    const le = async () => { lendo = true; const x = Float32Array.from(fila); fila = []; await e.mais(x); lendo = false; if (!on) return; const r = e.ve(); igual = r.g === 1 && r.l[0] === ultimo ? igual + 1 : 0; ultimo = r.g === 1 ? r.l[0] : null;
+      if (igual >= 2 && r.voz >= 6 || t > 60) return acaba(); diz(r); };
+    st.getTracks()[0].onended = acaba; return { para: acaba, solta: () => on && solta() };
   };
   // acorde do tom, para conferir de ouvido. Vai como arquivo, que toca mesmo com o iPhone no silencioso
   let au = null;
@@ -96,5 +129,5 @@ const Sound = (() => {
     hush(); au = new Audio(URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }))); au.onended = hush; return au.play();
   };
   const hush = () => { if (!au) return; au.pause(); URL.revokeObjectURL(au.src); au = null; };
-  return { key, keyOf, chord, hush, photo, encode, save, url, drop, MAX };
+  return { key, keyOf, ouve, chord, hush, photo, encode, save, url, drop, MAX };
 })();

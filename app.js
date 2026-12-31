@@ -336,13 +336,32 @@ const apFile = async file => { const f = apF, s = cur(), o = apRead(); if (!o.g)
   try { const k = 'a-' + M.uid() + M.uid(), n = await Sound.save(db, e.blob, k); a = { id: k, n, em: iso(new Date()), ...(foto ? { m: 'image/jpeg', w: e.w, h: e.h } : { t: e.t, name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Áudio' }) };
     await putMat(s.id, d => { d.it.push({ id: 'i-' + M.uid(), ...o, a }); placeG(d, s, o.g); }); if (apF === f) { apF = null; shut(); } toast(e.cut ? 'Guardado, só os 2 primeiros minutos' : foto ? 'Foto guardada' : 'Áudio guardado');
   } catch (x) { if (a) Sound.drop(db, a).catch(() => {}); say(''); toast(x?.code === 'quota_exceeded' ? 'O espaço do app encheu. Apague algum áudio ou foto antes.' : NOPE); } };
-// descobrir o tom por um trecho cantado: form.tom = {st: 'busy'|'no'|'ok', l: [tons], weak}, form.key = tom escolhido
-const tomBox = () => { const t = form.tom, k = form.key;
-  if (t?.st === 'busy') return '<b>Tom da música</b><p role="status">Ouvindo a melodia…</p>';
-  const add = `<label class="fbtn">${t ? 'Tentar outro áudio' : 'Descobrir o tom'}<input id="f-au" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.aac"></label>`, how = 'Anexe um áudio de 10 a 20 segundos cantando a melodia, sem instrumento. Cante até o fim da frase.';
-  return `<b>Tom da música</b>` + (t?.st === 'ok' ? `<p>${t.weak ? 'Trecho curto, pode não estar certo. ' : ''}Toque em “Ouvir”, cante junto e escolha.</p><div class="toms">${t.l.map((x, i) => `<div class="${i ? '' : 'top'}"><b>${esc(x)}</b><span>${i ? 'Também pode ser' : 'Mais provável'}</span><button data-a="tomplay" data-v="${esc(x)}" aria-label="Ouvir o acorde de ${esc(x)}">Ouvir</button><button data-a="tomuse" data-v="${esc(x)}" data-on="${x === k}" aria-pressed="${x === k}">${x === k ? 'Escolhido' : 'Usar'}</button></div>`).join('')}</div>` : `<p>${t?.st === 'no' ? 'Não achei uma melodia clara. ' : ''}${how}</p>`) + add; };
-const tomFind = async file => { const f = form; if (file.size > 60e6) return toast('Arquivo grande demais. Use um trecho menor.'); f.tom = { st: 'busy' }; delete f.key; const show = () => { if (form === f && $('#f-tom')) $('#f-tom').innerHTML = tomBox(); }; show(); Sound.hush();
-  try { const r = await Sound.key(file); f.tom = r.l.length ? { st: 'ok', weak: r.weak, l: r.l.map(x => (x.min ? M.MIN : M.MAJ)[x.n]) } : { st: 'no' }; } catch { f.tom = null; toast('Não consegui abrir esse áudio. Tente m4a, mp3 ou wav.'); } show(); };
+// ---------- descobrir o tom ----------
+// Só informa, não salva nada (nem o áudio). O cálculo está em audio.js; aqui ficam a tela e os três graus. tm = {st: ''|'mic'|'le'|'ok', r, on, msg, v}
+// Ao vivo só no site: dentro do Claude o microfone não é liberado, e fica o arquivo gravado.
+const NOTAS = ['Dó', 'Ré bemol', 'Ré', 'Mi bemol', 'Mi', 'Fá', 'Fá sustenido', 'Sol', 'Lá bemol', 'Lá', 'Si bemol', 'Si'], tomN = n => NOTAS[n] + ' maior';
+let tm = null;
+const aoVivo = () => !!window.LOUVOR?.firebase && !!navigator.mediaDevices?.getUserMedia;
+const tomTela = () => { if (!tm) return; const { st, r } = tm, mic = aoVivo(), arq = (t, c = '') => `<label class="fbtn ${c}">${t}<input id="tm-f" type="file" accept="audio/*,video/mp4,.m4a,.mp3,.wav,.aac"></label>`;
+  const acoes = de => (mic ? `<button class="pri sv" data-a="tomouve">${de ? 'Cantar de novo' : 'Cantar agora'}</button>` : '') + arq(mic ? 'Usar um áudio gravado' : de ? 'Tentar outro áudio' : 'Escolher o áudio', mic ? '' : 'sv'), ouvir = n => `<button data-a="tomplay" data-v="${n}" aria-label="Ouvir o acorde de ${tomN(n)}">Ouvir</button>`;
+  let h = '';
+  if (st === 'mic') h = `<div class="tmo"><i></i></div><p class="tmg" id="tm-p" role="status">Ligando o microfone…</p><button data-a="tompara">Parar</button>`;
+  else if (st === 'le') h = '<p class="tmg" role="status">Ouvindo a melodia…</p>';
+  else if (st === 'ok' && r.g === 1) h = `<div role="status"><p>Você está cantando em</p><p class="tmt">${tomN(r.l[0])}</p></div>${ouvir(r.l[0])}${acoes(1)}`;
+  else if (st === 'ok' && r.g === 2 && r.l.length) h = `<div role="status"><p>Pode ser</p><div class="toms">${r.l.map((n, i) => `<div class="${i ? '' : 'top'}"><b>${tomN(n)}</b><span>${i ? '' : 'Mais provável'}</span>${ouvir(n)}</div>`).join('')}</div><p>Cante um trecho maior, que fica mais fácil.</p></div>${acoes(1)}`;
+  else if (st === 'ok') h = `<p class="tmg" role="status">${r.g === 3 ? 'Você semitonou bastante, e não deu para identificar o tom com precisão. Cante novamente.' : r.g === 2 ? 'Ainda não dá para saber. Cante um trecho maior, que fica mais fácil.' : 'Não consegui ouvir bem. Cante mais perto do microfone, sem instrumento.'}</p>${acoes(1)}`;
+  else h = `<p>${tm.msg || (mic ? 'Cante ou cantarole qualquer melodia, sem instrumento. O app avisa quando descobrir.' : 'Grave um trecho de 15 a 30 segundos no Gravador do celular, cantando sem instrumento, e escolha o áudio aqui.')}</p>${acoes()}`;
+  open_(`<div class="mtop row"><h3 class="g">Descobrir o tom</h3><button data-a="shut">Fechar</button></div><div class="tmx">${h}</div>`); };
+const tomFim = r => { if (!tm) return; tm.on = null; tm.st = 'ok'; tm.r = r; tomTela(); };
+const tomLe = async file => { const t = tm; if (!t) return; if (file.size > 60e6) return toast('Arquivo grande demais. Use um trecho menor.'); Sound.hush(); t.st = 'le'; tomTela();
+  try { const r = await Sound.key(file); if (tm === t) tomFim(r); } catch { if (tm !== t) return; t.st = ''; t.msg = 'Não consegui abrir esse áudio. Tente m4a, mp3 ou wav.'; tomTela(); } };
+const tomOuve = async () => { const t = tm; if (!t || t.st === 'mic') return; Sound.hush(); t.st = 'mic'; t.r = null; tomTela(); const diz = x => { const p = $('#tm-p'); if (p && p.textContent !== x) p.textContent = x; };
+  try { const on = await Sound.ouve(r => diz(r.g === 0 ? 'Cante mais perto do microfone' : r.voz < 3 ? 'Continue cantando' : r.g === 1 || r.g === 2 && r.n <= 2 ? 'Está quase lá' : 'Continue cantando'), v => { const o = $('.tmo i'); if (o) o.style.transform = `scale(${(1 + Math.min(.6, v * 5)).toFixed(2)})`; }, r => { if (tm === t) tomFim(r); });
+    if (tm === t && t.st === 'mic') { t.on = on; diz('Pode cantar'); } else on.solta();
+  } catch (e) { if (tm !== t) return; t.st = ''; t.msg = e?.name === 'NotAllowedError' ? 'O microfone não foi liberado. Libere nos ajustes do navegador ou use um áudio gravado.' : 'Não consegui usar o microfone. Use um áudio gravado.'; tomTela(); } };
+const tomSai = () => { if (!tm) return; tm.on?.solta(); tm = null; Sound.hush(); };
+dlg.addEventListener('close', tomSai);
+document.addEventListener('visibilitychange', () => { if (document.hidden && tm?.st === 'mic') { tm.on?.solta(); tm.on = null; tm.st = ''; tomTela(); } });
 // ---------- medley ----------
 const shiftSec = (c, base, n, also) => { const b = c.k || base, k = M.move(b, n); M.rekey({ key: b, sections: also ? [c, also] : [c] }, k); if (k === base) delete c.k; else c.k = k; return c; };
 const rekeyAll = (s, k) => { s.orig ||= s.key; const n = M.dist(s.key, k), go = c => { const b = c.k || s.key, t = M.move(b, n); M.rekey({ key: b, sections: [c, twin(s, c)] }, t); if (c.k) c.k = t; }; s.sections.forEach(go); for (const v of layersOf(s)) v.add.forEach(x => go(x.s)); s.key = k; };
@@ -782,9 +801,9 @@ const act = {
   letra: b => open_(`<h3>Buscar só a letra?</h3><p>Use só para música nova ou que ainda não tem cifra publicada. Buscando apenas a letra, você vai precisar colocar as cifras manualmente.</p><p>Copie a letra no site e cole no campo da cifra.</p><div class="web">${web(b.dataset.v, true)}</div><button data-a="shut">Voltar</button>`),
   letraok: () => setTimeout(() => { shut(); if (!form) act.newq(); }),
   newq: () => { pend = cid() ? { c: cid(), swap } : null; form = { title: q.trim().replace(/^./, c => c.toUpperCase()), artist: '', raw: '' }; render(); scrollTo(0, 0); $('#f-raw').focus(); },
-  new: () => { pend = cid() ? { c: cid(), swap } : null; form = { title: '', artist: '', raw: '' }; render(); scrollTo(0, 0); }, formoff: () => { Sound.hush(); form = null; render(); },
-  tomplay: b => { const k = b.dataset.v; Sound.chord((M.isMinor(k) ? M.MIN : M.MAJ).indexOf(k), M.isMinor(k))?.catch?.(() => toast('O celular não deixou tocar. Toque de novo.')); },
-  tomuse: b => { if (form.key === b.dataset.v) delete form.key; else form.key = b.dataset.v; $('#f-tom').innerHTML = tomBox(); },
+  new: () => { pend = cid() ? { c: cid(), swap } : null; form = { title: '', artist: '', raw: '' }; render(); scrollTo(0, 0); }, formoff: () => { form = null; render(); },
+  tom: () => { menu.off(); tomSai(); tm = { st: '' }; tomTela(); }, tomouve: tomOuve, tompara: () => tm?.on?.para(),
+  tomplay: b => Sound.chord(+b.dataset.v)?.catch?.(() => toast('O celular não deixou tocar. Toque de novo.')),
   formok: () => {
     if (!form.title.trim()) return toast('Escreva o nome da música');
     form.raw = arruma(form.raw); const secs = M.parse(form.raw);
@@ -795,10 +814,8 @@ const act = {
     { const z = abreLetra({ sections: secs }).sections; z.forEach(c => { if (c.id.includes('~')) c.id = M.uid(); }); secs.splice(0, secs.length, ...z); } etq = null;
     draft = { id: 'm-' + M.uid(), title: form.title.trim(), artist: form.artist.trim(), key, bpm: '', time: '', rev: '', mt: {}, vs: {}, sections: secs };
     if (real && real !== key) { rekeyAll(draft, real); draft.orig = ''; } // cifra escrita na forma do capotraste: passa para o tom que soa
-    // tom escolhido pelo canto: letra sem cifra fica nesse tom; cifra colada em outro tom passa para ele, e o dela fica como original
-    const was = draft.key, to = form.key && (all.length ? enterKey(was, form.key) : form.key); if (to && to !== was) all.length ? rekeyAll(draft, to) : draft.key = to; Sound.hush();
     if (all.length) pref.tab = 'musicos';
-    isNew = true; blk = false; dv = ''; added = new Map(); pn = busy = null; hist = []; form = null; render(); scrollTo(0, 0); toast(all.length && to && to !== was ? `Cifra passada de ${was} para ${to}. Confira e salve` : all.length ? 'Confira as cifras e salve' : 'Confira as vozes e salve');
+    isNew = true; blk = false; dv = ''; added = new Map(); pn = busy = null; hist = []; form = null; render(); scrollTo(0, 0); toast(all.length ? 'Confira as cifras e salve' : 'Confira as vozes e salve');
   },
   // linha lida errado: um toque troca entre letra e cifra
   tochord: b => { mark(); const { s, i, l } = find(b.dataset.l), ev = asRow(l.x), n = s.lines[i + 1]; if (n?.x && !n.ev.some(e => e.c)) { n.ev = [...[...ev, ...l.ev].map(e => ({ ...e, p: Math.min(e.p, n.x.length) })), ...n.ev]; s.lines.splice(i, 1); } else { l.x = ''; l.g = []; l.ev = [...ev, ...l.ev].map(e => ({ ...e, p: 0 })); } render(); },
@@ -859,8 +876,8 @@ const act = {
   linedel: () => { if (busy) return toast('Espere o áudio terminar'); const { s, i, l } = find(pn.l); if (draft.sections.length < 2 && s.lines.length < 2) return toast('A música precisa ter pelo menos uma linha');
     mark(); s.lines.splice(i, 1); (draft.h ||= []).push(l.id); if (!s.lines.length) draft.sections.splice(draft.sections.indexOf(s), 1); pn = null; render(); toast('Linha excluída. Toque em Desfazer para voltar.'); },
   audel: () => { mark(); const { l } = find(pn.l), e = l.ev[pn.t], { a: _, ...r } = e.r; if (r.x) l.ev[pn.t] = { ...e, r }; else drop(pn.t); render(); },
-  // só no site: acesso atual e sair. A conta fica em nuvem.js
-  conta: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [['sair', '', 'Sair', false]], `<p>${boss() ? 'Editor' : 'Grupo'}</p>`); },
+  // só no site: descobrir o tom, acesso atual e sair. A conta fica em nuvem.js
+  conta: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [['tom', '', 'Descobrir o tom', false], ['sair', '', 'Sair', false]], `<p>${boss() ? 'Editor' : 'Grupo'}</p>`); },
   sair: () => { menu.off(); ask('Sair do app?', 'Para entrar de novo, será preciso digitar a senha.', 'sairok', 'Sair'); },
   sairok: async b => { b.disabled = true; try { await window.LOUVOR.sair(); } catch { b.disabled = false; toast('Não consegui sair. Tente de novo'); } },
   ins: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [['', 'Geral'], ...Object.entries(INST)].map(([k, n]) => ['insok', k, n, k === inst()])); },
@@ -1079,7 +1096,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault(); mark(); const n = up.x.length; up.ev.push(...l.ev.map(v => ({ ...v, p: v.p + n }))); up.g = [...(up.g || []), ...(l.g || []).map(v => ({ ...v, p: v.p + n }))]; up.x += l.x; s.lines.splice(i, 1); render(); focus(up, n);
   }
 });
-document.addEventListener('change', e => { if (e.target.id === 'ap-g') { apRead(); apForm(); } if (e.target.id === 'ap-f' && e.target.files[0]) apFile(e.target.files[0]); if (e.target.id === 'f-au' && e.target.files[0]) tomFind(e.target.files[0]);
+document.addEventListener('change', e => { if (e.target.id === 'ap-g') { apRead(); apForm(); } if (e.target.id === 'ap-f' && e.target.files[0]) apFile(e.target.files[0]); if (e.target.id === 'tm-f' && e.target.files[0]) tomLe(e.target.files[0]);
   if (e.target.id === 'ob-i') { const { l, s } = find(pn.l); mark(); if (pn.t == null) pn.t = l.ev.push({ ...at0(pn.p, pn.o), r: { i: '', k: 'notas', x: '', key: baseOf(draft, s) } }) - 1; l.ev[pn.t] = { ...l.ev[pn.t], r: { ...l.ev[pn.t].r, i: e.target.value } }; paint(); } });
 document.addEventListener('keydown', e => { if (e.key !== 'Enter') return; if (e.target.matches?.('.dc')) return act.chd(e.target); if (e.target.id === 's-ch') { e.preventDefault(); act.putch(); } else if (e.target.id === 'ob-x' && e.target.tagName === 'INPUT') e.target.blur(); });
 document.addEventListener('paste', e => {
@@ -1106,7 +1123,7 @@ function newForm() { return top_() + `<main class="in song buscar"><h2>Buscar ci
 <div class="web" id="f-web">${form.title.trim() ? web(form.title + ' ' + form.artist) : ''}</div>
 <section class="cola"><h3>Copie e volte</h3><p>Abra a cifra em qualquer navegador e <b>desça até o fim da música</b>. Depois segure o dedo na letra, toque em Selecionar Tudo e em Copiar.</p>
 <button class="pri" data-a="colar">Colar cifra</button><p id="f-dica" class="dica" role="status"></p>
-<textarea id="f-raw" data-i="form" rows="6" spellcheck="false" autocapitalize="off" aria-label="Cifra com a letra" placeholder="A cifra entra aqui">${esc(form.raw)}</textarea></section><section class="tom" id="f-tom">${tomBox()}</section></main><div class="dock"><div class="in row"><button data-a="formoff">Voltar</button><button class="pri sv" data-a="formok">Continuar</button></div></div>`; }
+<textarea id="f-raw" data-i="form" rows="6" spellcheck="false" autocapitalize="off" aria-label="Cifra com a letra" placeholder="A cifra entra aqui">${esc(form.raw)}</textarea></section></main><div class="dock"><div class="in row"><button data-a="formoff">Voltar</button><button class="pri sv" data-a="formok">Continuar</button></div></div>`; }
 // página inteira copiada traz menu, propaganda e desenhos de acorde: fica só a música. Cifra copiada sozinha passa como veio
 const soCifra = t => { const L = window.LerPagina, cheio = x => x.split('\n').filter(s => s.trim()).length, c = L.crop(t); return c && cheio(t) - cheio(c) > 6 ? (x => { if (!x) return t; const [a, b] = pontas(t, c); return [a, x, b].filter(y => y.trim()).join('\n'); })(L.read({ v: 2, b: t }).x) : t; };
 // nome e artista, quando a pessoa não escreveu: no Cifra Club ficam logo acima de "Principal"
