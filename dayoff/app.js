@@ -1758,7 +1758,7 @@ document.addEventListener('change', async e => { const i = e.target.id, f = e.ta
 const sai = () => { pb = lida = corte = ref = null; cad = 0; go(''); render(); scrollTo(0, 0); };
 const gravaMarca = async b => { const i = ig, d = cleanB({ ...pb, n: pb.n.trim() || marcaDe(i).n, s: pb.s.trim(), va: pb.va.trim(), vq: pb.vq.trim() }); b.disabled = true; try { await raiz.doc('igrejas/' + i).set(d); marcas.set(i, d); return ig === i; } catch { b.disabled = false; toast(NOPE); return false; } };
 Object.assign(act, {
-  conta: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [...(ed ? [['pers', '', 'Personalizar o app', false], ...(porData() ? [] : [['grade', '', 'Dias de ' + P.a, false]]), ...(semCantor() ? [] : [['minlist', '', cap(plural(P.q)), false]])] : []), ['sair', '', 'Sair', false]], `<p>${ed ? 'Editor' : 'Grupo'}</p>`); },
+  conta: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [...(boss() ? [['pers', '', 'Personalizar o app', false], ...(porData() ? [] : [['grade', '', 'Dias de ' + P.a, false]]), ...(semCantor() ? [] : [['minlist', '', cap(plural(P.q)), false]])] : []), ['sair', '', 'Sair', false]], `<p>${boss() ? 'Editor' : 'Grupo'}</p>`); },
   vercomo: () => { menu.off(); ed = !ed; render(); toast(ed ? 'Você está vendo como editor' : 'Assim o grupo vê o app'); },
   igok: b => troca(b.dataset.v),
   ctipo: b => { pb.t = b.dataset.v; if (pb.t !== 'outro') { if (!pb.s || pb.s === TIPOS.igreja.s) pb.s = TIPOS[pb.t].s || ''; return cadVai(2); } if (pb.s === TIPOS.igreja.s) pb.s = ''; guarda(); cadDraw(); $('#pb-va').focus(); },
@@ -1792,7 +1792,7 @@ const abreRaiz = async () => { raiz ||= await window.claude?.use?.('db') ?? null
 
 // ---------- início ----------
 const start = async d => {
-  ig = 'dayoff'; await window.claude.use('db'); ed = window.LOUVOR.edita(); if (!IGS.includes(ig)) ig = ''; prefs();
+  ig = 'dayoff'; if (!IGS.includes(ig)) ig = ''; prefs();
   if (d?.draft) { draft = d.draft; draft.vs ||= {}; dv = d.dv || ''; dh = d.dh || hash(); pend = d.pend || null; added = new Map(d.added || []); isNew = d.isNew; hist = d.hist || []; } if (d?.form) { form = d.form; pend = d.pend || null; }
   render(); if (ig) liga(); else abreRaiz().catch(() => {});
 };

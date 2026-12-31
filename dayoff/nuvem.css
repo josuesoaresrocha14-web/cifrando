@@ -4,3 +4,5 @@
 #entrar small{display:block;font-size:14px;font-weight:500;letter-spacing:.3em;margin-bottom:5px}
 #entrar button{width:100%;min-height:50px;background:#ea4339;color:#101418}#entrar [role=alert]{min-height:24px;margin:8px 0;font-weight:600}
 #entrar :focus-visible,#importar :focus-visible{outline-color:#fff}#importar h1{font-size:26px}#importar a{color:#fff;font-weight:700}
+
+#entrar input{background:#fff;color:#101418}
