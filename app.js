@@ -36,7 +36,7 @@ const toast = t => { const o = $('#toast'); o.textContent = t; try { o.popover =
 // nome das partes: só o que o site ou a pessoa escreveu. "Parte 1" com espaço comum e letra era inventado pelo app: sai ao ler
 const nameIn = s => /^Parte \d+$/.test(s.n) && (s.lines || []).some(l => l.x) ? '' : String(s.n || ''), nameOut = n => n.replace(/^Parte (\d+)$/, 'Parte\u00a0$1');
 const secName = (c, all) => { if (c.n.trim()) return c.n; const i = all.indexOf(c), up = all.slice(0, Math.max(0, i)).reverse().find(x => x.n.trim() && x.m === c.m); return up ? 'Abaixo de ' + up.n : 'Sem nome'; };
-const h3 = c => c.n.trim() ? `<h3>${esc(c.n)}</h3>` : '';
+const h3 = c => c.tb && c.n.trim() ? `<h3><button class="irtab" data-a="irtab" data-v="${esc(c.tb)}">${esc(c.n)}<span>Ver tablatura</span></button></h3>` : c.n.trim() ? `<h3>${esc(c.n)}${vezes(c.v)}${c.vt ? '<span class="rp">repete</span>' : ''}</h3>` : vezes(c.v, ' so');
 const mark = () => { hist.push(JSON.stringify({ d: draft, pn })); if (hist.length > 60) hist.shift(); };
 const find = lid => { for (const s of draft.sections) { const i = s.lines.findIndex(l => l.id === lid); if (i >= 0) return { s, i, l: s.lines[i] }; } };
 const bare = k => k.split('~')[0];
@@ -204,7 +204,7 @@ const finder = () => !songs.length && !boss() ? '<div class="empty"><h2>Nenhuma 
 const list = () => top_() + '<main class="in">' + (state === 'load' ? '<p>Abrindo as músicas…</p>' : state === 'off' ? OFF : finder()) + '</main>';
 
 const backParts = x => esc(x).replace(/\([^)]*\)/g, m => `<span class="pb${pref.me === 'back' ? ' me' : ''}">${m}</span>`);
-const lyrics = s => `<div class="sheet voz ${pref.me ? 'hl' : ''}">` + s.sections.filter(c => c.lines.some(l => l.x)).map((c, n, all) => mix(s, c, n, all[n - 1]) + `<section class="sec">${h3(c)}${c.lines.filter(l => l.x).map(l => `<p class="ln${pref.me && (l.who === pref.me || l.who === 'all') ? ' me' : ''}" data-ln="${esc(l.id)}">${backParts(l.x)}</p>`).join('')}</section>`).join('') + '</div>';
+const lyrics = s => `<div class="sheet voz ${pref.me ? 'hl' : ''}">` + s.sections.filter(c => c.lines.some(l => l.x) || c.vt && !extra(c.n) && !INI.test(c.n)).map((c, n, all) => mix(s, c, n, all[n - 1]) + `<section class="sec">${h3(c)}${c.lines.filter(l => l.x).map(l => `<p class="ln${pref.me && (l.who === pref.me || l.who === 'all') ? ' me' : ''}" data-ln="${esc(l.id)}">${backParts(l.x)}</p>`).join('')}</section>`).join('') + '</div>';
 
 const clock = t => `${t / 60 | 0}:${String(Math.round(t) % 60).padStart(2, '0')}`;
 // parte de medley: c.m = música de origem, c.k = tom da parte quando difere do tom da música
@@ -217,7 +217,7 @@ const riff = (s, l, base, e, cls) => {
   const tip = up ? `<small>Escrito em ${esc(e.r.key || base)}. Neste tom, toque ${up <= 6 ? up + (up > 1 ? ' casas' : ' casa') + ' acima' : 12 - up + (up < 11 ? ' casas' : ' casa') + ' abaixo'}.</small>` : '';
   const a = e.r.a, now = M.move(base, steps(s) - (draft ? sx() : 0));
   const sound = !a ? '' : (a.key && M.dist(a.key, now) ? `<small>Áudio gravado em ${esc(a.key)}.</small><br>` : '') + (draft ? `Áudio: ${esc(a.name)} (${clock(a.t)})` : `<button data-a="play" data-v="${esc(a.id)}">Ouvir ${esc(a.name)} (${clock(a.t)})</button>`);
-  const text = `<b>${e.r.x ? 'Riff' + esc(who) + ':' : esc(e.r.i || (draft ? '' : 'Áudio'))}</b> ${e.r.x ? (/\n/.test(body) ? `<pre>${esc(body)}</pre>` : `<code>${esc(body)}</code>`) : ''}${tip}${sound}`;
+  const text = draft && ehTab(e.r) ? `<b>Tablatura</b> ${sound}` : `<b>${e.r.x ? 'Riff' + esc(who) + ':' : esc(e.r.i || (draft ? '' : 'Áudio'))}</b> ${e.r.x ? (/\n/.test(body) ? `<pre>${esc(body)}</pre>` : `<code>${esc(body)}</code>`) : ''}${tip}${sound}`;
   return `<span class="rf">${draft ? `<button class="riff mv${cls}" data-a="ev" data-l="${esc(l.id)}" data-e="${e.i}">${text}</button>` : `<span>${text}</span>`}</span>`;
 };
 // Posição: p = letra onde o acorde está preso; o = quantas larguras de letra ele anda dali para a frente, no vazio (entre palavras ou depois da frase).
@@ -253,7 +253,7 @@ const zCss = () => `--z:${zm};--fs:${pref.fs * zm}px;width:${zm * 100}%`;
 const asRow = x => [...x.matchAll(/\S+/g)].map(m => { const c = M.bare(m[0]); return c ? { p: m.index, c } : { p: m.index, t: m[0] }; });
 const doubt = l => { if (!draft) return ''; if (!l.x) return isNew && l.ev.some(e => e.c) ? `<button class="plain fx" data-a="tolyric" data-l="${esc(l.id)}">É letra</button>` : ''; if (l.ev.some(e => e.c)) return ''; const t = asRow(l.x), c = t.filter(e => e.c); return c.length > 1 && c.length * 2 >= t.length || c.some(e => !/^(A|E|Em)$/.test(e.c)) ? `<button class="plain fx" data-a="tochord" data-l="${esc(l.id)}">É cifra</button>` : ''; };
 const mix = (s, c, i, prev, btn) => !c.m || c.m === prev?.m ? '' : `<div class="mix"><div><b>${esc(c.m)}</b><small>Tom ${esc(M.move(baseOf(s, c), steps(s) + tr()))}</small></div>${btn && i ? `<button class="sm" data-a="medkey" data-s="${esc(c.of || c.id)}">Mudar tom daqui</button>` : ''}</div>`;
-const chords = s => `<div class="zb${draft && zm > 1 ? ' zi' : ''}"><div class="sheet ${draft ? 'ed' : ''}${drum() ? ' bat' : ''}${sx() && pref.sxc ? ' noc' : ''}${noO() ? ' noo' : ''}" ${draft ? `style="${zCss()}"` : ''}>` + s.sections.map((c, i) => mix(s, c, i, s.sections[i - 1], !draft && boss()) + `<section class="sec">${draft && s.sections.length > 1 ? `<div class="sh"><h3>${esc(c.n)}</h3>${drum() ? '' : `<button class="plain" data-a="copy" data-s="${esc(c.id)}">Copiar cifras de outra parte</button>`}</div>` : h3(c)}${draft && c.u && (f => f ? `<button class="plain fx" data-a="relink" data-s="${esc(c.id)}">Voltar a seguir ${f.S.n === c.n ? 'o primeiro' : '“' + esc(secName(f.S, s.sections)) + '”'}</button>` : '')(leader(draft, c)) || ''}${c.lines.map(l => chordLine(s, l, baseOf(s, c)) + doubt(l)).join('')}</section>`).join('') + '</div></div>';
+const chords = s => `<div class="zb${draft && zm > 1 ? ' zi' : ''}"><div class="sheet ${draft ? 'ed' : ''}${drum() ? ' bat' : ''}${sx() && pref.sxc ? ' noc' : ''}${noO() ? ' noo' : ''}" ${draft ? `style="${zCss()}"` : ''}>` + s.sections.map((c, i) => mix(s, c, i, s.sections[i - 1], !draft && boss()) + `<section class="sec">${draft && s.sections.length > 1 ? `<div class="sh"><h3>${esc(c.n)}</h3>${drum() ? '' : `<button class="plain" data-a="copy" data-s="${esc(c.id)}">Copiar cifras de outra parte</button>`}</div>` : h3(c)}${draft && c.u && (f => f ? `<button class="plain fx" data-a="relink" data-s="${esc(c.id)}">Voltar a seguir ${f.S.n === c.n ? 'o primeiro' : '“' + esc(secName(f.S, s.sections)) + '”'}</button>` : '')(leader(draft, c)) || ''}${c.lines.map(l => (l.v > 1 ? chordLine(s, l, baseOf(s, c)).replace(/<\/div>$/, vezes(l.v) + '</div>') : chordLine(s, l, baseOf(s, c))) + doubt(l)).join('')}</section>`).join('') + '</div></div>';
 
 // Editar letra mostra só letra: linha sem letra e parte só instrumental ficam guardadas, fora da tela. typed2 = linhas mexidas aqui, que não somem se a pessoa apagar o texto
 let typed2 = new Set();
@@ -285,7 +285,7 @@ const song = s => {
       : ['min', 'back'].map(v => `<button data-a="me" data-v="${v}" data-on="${pref.me === v}" aria-pressed="${pref.me === v}">${SHORT[v]}</button>`).join('')}<button data-a="fs" aria-label="Mudar tamanho da letra">Aa</button><button data-a="roll" data-on="${!!scrolling}">${scrolling ? 'Parar' : 'Rolar'}</button></div>${sp ? spd() : ''}`;
   const or = s.orig || s.key, info = [s.artist, s.bpm && s.bpm + ' bpm', s.time, 'Tom original ' + or, !mus && !chip_ && k !== or && 'Hoje em ' + k, draft && mus && k !== or && 'Cifras em ' + k, mus && cp && `Capo ${cp}, formas de ${M.move(s.key, n - cp)}`].filter(Boolean).map(esc).join(' · ');
   const hint = !draft ? '' : `<p class="hint">${mus ? isNew ? 'Se uma linha saiu trocada, toque em “É cifra” ou “É letra”.' : drum() ? 'Toque na letra para colocar uma marcação. ' + HOWTO() + '.' : (inst() ? `Vale só para a aba ${esc(instName())}; o resto segue a Geral. ` : '') + 'Toque para mudar. ' + HOWTO() + '; o ponto move a linha toda. Abaixe a cifra entre duas letras para abrir a palavra. ' + (fine() ? 'Ctrl + roda do mouse dá zoom.' : 'Use dois dedos para o zoom.') : blk ? 'Segure e arraste para mudar a ordem, que muda também para os músicos. Toque na voz para trocar a parte inteira.' : 'Toque no nome da voz para trocar entre Ministro, Back e Todos.' + (lk() ? (boss() ? ' Para corrigir a letra, escolha a versão Original.' : '') :  ' O que ficar entre parênteses numa linha aparece como back vocal.')}</p>`;
-  return top_() + `<div class="bar"><div class="in">${bar}${draft ? '' : `<button class="fe" data-a="fe" tabindex="-1"><span>${mus ? wd : 'Editar letra'}</span></button>`}</div></div><main class="in song" style="--fs:${pref.fs}px"><h2>${esc(s.title)}</h2><p class="meta">${info}</p>${draft ? '' : minBar(s)}${hint}${draft && mus && sx() ? `<div class="chk">${[['c', 'Cifras', !pref.sxc], ['o', 'Observações', !pref.sxo]].map(([v, n, on]) => `<label><input type="checkbox" data-a="saxf" data-v="${v}" ${on ? 'checked' : ''}>${n}</label>`).join('')}</div>` : ''}${mus ? chords(view(s)) : draft ? lyricEd(s) : lyrics(cut(s))}${draft ? '' : `<div class="row"><button class="sm" id="ed0" data-a="${mus ? 'edit' : 'editask'}">${mus ? wd : 'Editar letra'}</button>${mus ? `${sax || drum() ? '' : `<button class="sm" data-a="dic" data-on="${!!pref.dic}" aria-pressed="${!!pref.dic}">Ver acordes</button>`}<button class="sm" data-a="apoio">Apoio</button>` : ''}${cid() ? '' : '<span class="g"></span><button class="pri" data-a="use">Usar num culto</button>'}</div>`}</main>`
+  return top_() + `<div class="bar"><div class="in">${bar}${draft ? '' : `<button class="fe" data-a="fe" tabindex="-1"><span>${mus ? wd : 'Editar letra'}</span></button>`}</div></div><main class="in song" style="--fs:${pref.fs}px"><h2>${esc(s.title)}</h2><p class="meta">${info}</p>${draft ? '' : minBar(s)}${hint}${draft && mus && sx() ? `<div class="chk">${[['c', 'Cifras', !pref.sxc], ['o', 'Observações', !pref.sxo]].map(([v, n, on]) => `<label><input type="checkbox" data-a="saxf" data-v="${v}" ${on ? 'checked' : ''}>${n}</label>`).join('')}</div>` : ''}${mus ? draft ? chords(view(s)) : cifra(s) : draft ? lyricEd(s) : lyrics(semTab(cut(s)))}${draft ? '' : `<div class="row"><button class="sm" id="ed0" data-a="${mus ? 'edit' : 'editask'}">${mus ? wd : 'Editar letra'}</button>${mus ? `${sax || drum() ? '' : `<button class="sm" data-a="dic" data-on="${!!pref.dic}" aria-pressed="${!!pref.dic}">Ver acordes</button>`}<button class="sm" data-a="apoio">Apoio</button>` : ''}${cid() ? '' : '<span class="g"></span><button class="pri" data-a="use">Usar num culto</button>'}</div>`}</main>`
     + (draft ? `<div class="dock">${mus && pn ? panel() : ''}<div class="in row"><button data-a="undo" ${hist.length ? '' : 'disabled'}>Desfazer</button><button class="pri sv" data-a="save">Salvar</button></div></div>` : walk(s));
 };
 // ---------- apoio ----------
@@ -327,10 +327,6 @@ const tomBox = () => { const t = form.tom, k = form.key;
   return `<b>Tom da música</b>` + (t?.st === 'ok' ? `<p>${t.weak ? 'Trecho curto, pode não estar certo. ' : ''}Toque em “Ouvir”, cante junto e escolha.</p><div class="toms">${t.l.map((x, i) => `<div class="${i ? '' : 'top'}"><b>${esc(x)}</b><span>${i ? 'Também pode ser' : 'Mais provável'}</span><button data-a="tomplay" data-v="${esc(x)}" aria-label="Ouvir o acorde de ${esc(x)}">Ouvir</button><button data-a="tomuse" data-v="${esc(x)}" data-on="${x === k}" aria-pressed="${x === k}">${x === k ? 'Escolhido' : 'Usar'}</button></div>`).join('')}</div>` : `<p>${t?.st === 'no' ? 'Não achei uma melodia clara. ' : ''}${how}</p>`) + add; };
 const tomFind = async file => { const f = form; if (file.size > 60e6) return toast('Arquivo grande demais. Use um trecho menor.'); f.tom = { st: 'busy' }; delete f.key; const show = () => { if (form === f && $('#f-tom')) $('#f-tom').innerHTML = tomBox(); }; show(); Sound.hush();
   try { const r = await Sound.key(file); f.tom = r.l.length ? { st: 'ok', weak: r.weak, l: r.l.map(x => (x.min ? M.MIN : M.MAJ)[x.n]) } : { st: 'no' }; } catch { f.tom = null; toast('Não consegui abrir esse áudio. Tente m4a, mp3 ou wav.'); } show(); };
-const newForm = () => top_() + `<main class="in song"><h2>Nova música</h2>
-<label>Nome da música<input id="f-title" data-i="form" value="${esc(form.title)}"></label><label>Artista<input id="f-artist" data-i="form" value="${esc(form.artist)}"></label><div class="web" id="f-web">${form.title.trim() ? web(form.title + ' ' + form.artist) : ''}</div>
-<label>Ou cole aqui a cifra com a letra<textarea id="f-raw" data-i="form" rows="11" spellcheck="false" autocapitalize="off" style="font-family:'JetBrains Mono',monospace;font-size:16px;white-space:pre;overflow-x:auto" placeholder="${esc('Cole do jeito que veio do site.')}">${esc(form.raw)}</textarea></label><section class="tom" id="f-tom">${tomBox()}</section></main><div class="dock"><div class="in row"><button data-a="formoff">Voltar</button><button class="pri sv" data-a="formok">Continuar</button></div></div>`;
-
 // ---------- medley ----------
 const shiftSec = (c, base, n, also) => { const b = c.k || base, k = M.move(b, n); M.rekey({ key: b, sections: also ? [c, also] : [c] }, k); if (k === base) delete c.k; else c.k = k; return c; };
 const rekeyAll = (s, k) => { s.orig ||= s.key; const n = M.dist(s.key, k), go = c => { const b = c.k || s.key, t = M.move(b, n); M.rekey({ key: b, sections: [c, twin(s, c)] }, t); if (c.k) c.k = t; }; s.sections.forEach(go); for (const v of layersOf(s)) v.add.forEach(x => go(x.s)); s.key = k; };
@@ -352,7 +348,7 @@ const render = () => {
   else if (cur()) app.innerHTML = onAp() ? apoio(cur()) : song(cur());
   else if (cid()) app.innerHTML = cultView(cult(cid()));
   else app.innerHTML = hash() === 'banco' ? list() : home();
-  photos(); fit(); if (zx && $('.zb')) $('.zb').scrollLeft = zx;
+  exMostra(); photos(); fit(); if (zx && $('.zb')) $('.zb').scrollLeft = zx;
 };
 // depois de desenhar: riff comprido recua para caber, itens que se encostam sobem um degrau, e o ponto da linha vai para o lado livre
 const fit = () => {
@@ -735,7 +731,7 @@ const act = {
   evtdelok: async () => { const c = cid(); shut(); try { await db.doc('cultos/' + c).delete(); cults = cults.filter(x => x.id !== c); go(''); } catch { toast('Não consegui apagar.'); } },
   open: b => { stop(); act.mute(); if (!cid() && !b.dataset.v.startsWith('c-')) { pref.inst = ''; keep(); } bank = sorting = false; swap = ''; go(b.dataset.v); scrollTo(0, 0); }, home: () => { stop(); act.mute(); if (onAp()) { apEd = false; go(hash().replace(/\/apoio$/, '')); setTimeout(() => scrollTo(0, apY), 60); return; } if (bank && cid()) { bank = false; swap = ''; q = ''; return render(); } go(cid() ? id() ? 'c-' + cid() : '' : id() ? 'banco' : ''); scrollTo(0, 0); }, shut,
   // só a letra: o editor concorda antes, porque a cifra terá de ser posta à mão
-  letra: b => open_(`<h3>Buscar só a letra?</h3><p>Use só para música nova ou que ainda não tem cifra publicada. Buscando apenas a letra, você vai precisar colocar as cifras manualmente.</p><p>Copie a letra no site e cole em Nova música.</p><div class="web">${web(b.dataset.v, true)}</div><button data-a="shut">Voltar</button>`),
+  letra: b => open_(`<h3>Buscar só a letra?</h3><p>Use só para música nova ou que ainda não tem cifra publicada. Buscando apenas a letra, você vai precisar colocar as cifras manualmente.</p><p>Copie a letra no site e cole no campo da cifra.</p><div class="web">${web(b.dataset.v, true)}</div><button data-a="shut">Voltar</button>`),
   letraok: () => setTimeout(() => { shut(); if (!form) act.newq(); }),
   newq: () => { pend = cid() ? { c: cid(), swap } : null; form = { title: q.trim().replace(/^./, c => c.toUpperCase()), artist: '', raw: '' }; render(); scrollTo(0, 0); $('#f-raw').focus(); },
   new: () => { pend = cid() ? { c: cid(), swap } : null; form = { title: '', artist: '', raw: '' }; render(); scrollTo(0, 0); }, formoff: () => { Sound.hush(); form = null; render(); },
@@ -743,7 +739,7 @@ const act = {
   tomuse: b => { if (form.key === b.dataset.v) delete form.key; else form.key = b.dataset.v; $('#f-tom').innerHTML = tomBox(); },
   formok: () => {
     if (!form.title.trim()) return toast('Escreva o nome da música');
-    const secs = M.parse(form.raw);
+    form.raw = arruma(form.raw); const secs = M.parse(form.raw);
     if (!secs.length) return toast('Cole a cifra para continuar');
     const all = secs.flatMap(s => s.lines.flatMap(l => l.ev.filter(e => e.c).map(e => e.c))), real = M.written(form.raw), form1 = M.shape(form.raw), key = real && form1 || real || M.detect(all);
     secs.forEach(s => s.lines.forEach(l => { if (l.r) l.r.key = key; }));
@@ -1052,6 +1048,165 @@ const tick = () => { const n = weekSig(); if (n === seen || document.hidden || h
 setInterval(tick, 30000); document.addEventListener('visibilitychange', tick);
 addEventListener('hashchange', () => { stop(); sp = false; drag = press = null; clearTimeout(hold); if (draft && !isNew && hash() !== dh) { if (hist.length) { location.hash = dh; toast('Salve ou descarte antes de sair'); return; } draft = null; } render(); });
 
+// ---------- buscar cifra ----------
+// Funciona com qualquer navegador: a pessoa busca, copia a cifra (ou a página inteira), volta e cola. A leitura é a mesma do app; LerPagina está em ler.js, usado também pelo favorito (site-proprio/receber.js).
+const copiaDe = () => /iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent);
+function newForm() { return top_() + `<main class="in song buscar"><h2>Buscar cifra</h2>
+<label>Nome da música<input id="f-title" data-i="form" value="${esc(form.title)}" autocomplete="off"></label><label>Artista<input id="f-artist" data-i="form" value="${esc(form.artist)}" autocomplete="off"></label>
+<div class="web" id="f-web">${form.title.trim() ? web(form.title + ' ' + form.artist) : ''}</div>
+<section class="cola"><h3>Copie e volte</h3><p>Abra a cifra em qualquer navegador e <b>desça até o fim da música</b>. Depois segure o dedo na letra, toque em Selecionar Tudo e em Copiar.</p>
+<button class="pri" data-a="colar">Colar cifra</button><p id="f-dica" class="dica" role="status"></p>
+<textarea id="f-raw" data-i="form" rows="6" spellcheck="false" autocapitalize="off" aria-label="Cifra com a letra" placeholder="A cifra entra aqui">${esc(form.raw)}</textarea></section><section class="tom" id="f-tom">${tomBox()}</section></main><div class="dock"><div class="in row"><button data-a="formoff">Voltar</button><button class="pri sv" data-a="formok">Continuar</button></div></div>`; }
+// página inteira copiada traz menu, propaganda e desenhos de acorde: fica só a música. Cifra copiada sozinha passa como veio
+const soCifra = t => { const L = window.LerPagina, cheio = x => x.split('\n').filter(s => s.trim()).length, c = L.crop(t); return c && cheio(t) - cheio(c) > 6 ? (x => { if (!x) return t; const [a, b] = pontas(t, c); return [a, x, b].filter(y => y.trim()).join('\n'); })(L.read({ v: 2, b: t }).x) : t; };
+// nome e artista, quando a pessoa não escreveu: no Cifra Club ficam logo acima de "Principal"
+const donos = t => { const l = t.replace(/[\u200b-\u200f\u2060\ufeff]/g, '').split('\n').map(s => s.trim()).filter(Boolean), i = l.findIndex(s => /^principal$/i.test(s)); return i > 1 && l[i - 1].length < 90 && l[i - 2].length < 90 ? [l[i - 2], l[i - 1]] : null; };
+const colou = t => { if (!form || form.med || !t.trim()) return; t = t.replace(/\r/g, ''); const d = !form.title.trim() && donos(t); if (d) { [form.title, form.artist] = [d[0], form.artist.trim() || d[1]]; }
+  form.raw = arruma(soCifra(t)); const s = M.parse(form.raw), n = s.flatMap(c => c.lines).filter(l => l.ev.some(e => e.c)).length, y = scrollY; guardaBusca();
+  if (n && form.title.trim()) { act.formok(); if (n < 6) toast('Veio pouca cifra. Desça até o fim da música antes de copiar'); return; }
+  render(); scrollTo(0, y); if (!n) { $('#f-dica').textContent = 'Não achei cifra no que foi colado. Se for só a letra, toque em Continuar.'; return; } toast('Cifra colada. Falta o nome da música'); scrollTo(0, 0); $('#f-title').focus(); };
+document.addEventListener('paste', e => { if (e.target.id !== 'f-raw' || form?.raw?.trim()) return; const t = e.clipboardData?.getData('text/plain') || ''; if (!t.includes('\n')) return; e.preventDefault(); colou(t); });
+Object.assign(act, { colar: async () => { const f = form, c = $('#f-raw'), d = $('#f-dica'); if (c.value.trim()) { c.value = ''; form.raw = ''; } c.focus(); c.scrollIntoView({ block: 'center' });
+  // onde o navegador não deixa o app ler o que foi copiado, a pessoa cola no campo, que já está aberto
+  let t = null; try { t = await navigator.clipboard.readText(); } catch {} if (form !== f || !f) return; if (t?.trim()) return colou(t);
+  $('#f-dica').textContent = t === '' ? 'Nada copiado ainda. Copie a cifra e volte aqui.' : copiaDe() || /Android/.test(navigator.userAgent) ? 'Segure o dedo no campo abaixo e toque em Colar.' : 'Aperte Ctrl + V.'; } });
+ONLY.add('colar');
+// sair para o navegador pode recarregar o app: o que foi digitado volta (até 12 horas)
+const casa = () => 'agape'; let voltou = false;
+const guardaBusca = () => { if (!casa() || !voltou) return; const k = 'busca:' + casa(); try { const f = form && !form.med ? { title: form.title, artist: form.artist, raw: form.raw } : null; f && (f.title || f.artist || f.raw) || q && !draft ? localStorage.setItem(k, JSON.stringify({ f, q, pend, em: Date.now() })) : localStorage.removeItem(k); } catch {} };
+document.addEventListener('input', e => { if (e.target.id === 'q' || e.target.dataset?.i === 'form') guardaBusca(); }); document.addEventListener('click', () => setTimeout(guardaBusca, 0)); document.addEventListener('visibilitychange', guardaBusca);
+const voltaBusca = () => { voltou = true; if (!casa() || form || draft) return; try { const b = JSON.parse(localStorage.getItem('busca:' + casa())); if (!b || Date.now() - b.em > 12 * 36e5) return; q = String(b.q || ''); if (b.f && boss()) { form = { title: String(b.f.title || ''), artist: String(b.f.artist || ''), raw: String(b.f.raw || '') }; pend = b.pend || null; render(); } else if (q && !hash()) location.hash = 'banco'; } catch {} };
+
+// ---------- tablaturas ----------
+// Tablatura é estudo de ensaio, não leitura ao vivo: sai do meio da cifra e vai para um campo fechado no fim, só no Avançado. A música salva não muda; tudo aqui é feito ao mostrar.
+const LT = /^\s*[EADGBe]\s*\|[-\dhpbrstv^*=.<>/\\~x|() ]*$/, NOTA = /^\s*(H\.?N\.?|P\.?M\.?|let ring)[\s.\-_|]*$/i;
+const ehTab = r => r?.k === 'tab' && !!r.x && (/\n/.test(r.x) || LT.test(r.x));
+const abre1 = l => l.replace(/^\s*([EADGBe])\s*\|/, '$1|').trimEnd(), corda = l => l.trim()[0];
+// o celular quebra o fim do compasso em um bloquinho ("E|--|"): volta para a ponta da tablatura de cima
+const emenda = bs => { const out = []; for (const b of bs) { const a = out.at(-1), l = b.l.map(abre1); if (a && !b.c && a.l.length === l.length && l.every((x, i) => corda(x) === corda(a.l[i]) && x.length <= 8) && a.l.every(x => !x.endsWith('|'))) { const w = Math.max(...a.l.map(x => x.length)); a.l = a.l.map((x, i) => x.padEnd(w, '-') + l[i].slice(2)); if (b.t) a.t = b.t; } else out.push({ ...b, l }); } return out; };
+// ONDE A LETRA COMEÇA (vale para qualquer música): acorde na linha encostada na letra é cifra da letra, mesmo antes ou depois dela; acorde ou tablatura sem letra antes do primeiro verso é introdução.
+const PAR = /^\s*\(\s*((?:intro(?:du[cç][aã]o)?|in[ií]cio|verso|estrofe|pr[eé][- ]?refr[aã]o|refr[aã]o|coro|ponte|final|solo|interl[uú]dio|instrumental|(?:primeira|segunda|terceira) parte)(?:\s+\d+)?(?:\s*\d*x\d*)?)\s*\)\s*$/i;
+const VOCAL = /^(?:[^\p{L}]*(?:[oôóuaáeêé]+h*|h+[uma]+h*|(?:la|na|ye|uo|wo|le|ie)+[ahu]*|hey|yeah)[^\p{L}]*)+$/iu;
+const verso = l => /\p{L}/u.test(l.x) && !LT.test(l.x) && !NOTA.test(l.x) && !AVISO.test(l.x) && !PAR.test(l.x);
+// "(Refrão)" solto e "[Refrão]" sem nada embaixo querem dizer tocar de novo: ficam só como título (vt)
+const titulos = s => { const ja = new Set(), secs = s.sections.flatMap(c => { if (!c.lines.some(l => PAR.test(l.x) && !l.ev.length)) return [c]; const out = [{ ...c, lines: [] }]; c.lines.forEach((l, i) => { const m = !l.ev.length && PAR.exec(l.x); if (m) out.push({ ...c, id: c.id + '~' + i, n: m[1][0].toUpperCase() + m[1].slice(1), lines: [], vt: 1 }); else { out.at(-1).lines.push(l); delete out.at(-1).vt; } }); return out[0].lines.length || out[0].n.trim() ? out : out.slice(1); });
+  return { ...s, sections: secs.map(c => { const n = txt(c.n); if (c.lines.length) { if (n) ja.add(n); return c; } return n && ja.has(n) ? { ...c, vt: 1 } : c; }) }; };
+const inicio = s0 => { const s = titulos(s0); let abriu = false; const secs = s.sections.flatMap((c, i) => { const k = c.lines.findIndex(verso), n = c.n.trim(), corta = k > 0 && !abriu && (!n && !i || INI.test(n) && !VOCAL.test(c.lines[k].x)); if (k >= 0) abriu = true; return corta ? [{ ...c, lines: c.lines.slice(0, k) }, { ...c, id: c.id + '~v', n: '', lines: c.lines.slice(k) }] : [c]; });
+  const c = secs[0]; if (secs.some(c => c.lines.some(verso)) && c && !c.n.trim() && c.lines.length && !c.lines.some(verso)) secs[0] = { ...c, n: 'Intro' }; return { ...s, sections: secs }; };
+// blocos de acordes sem letra e sem nome, um depois do outro, são um só
+const juntaBlocos = secs => secs.reduce((o, c) => { const a = o.at(-1); if (a && !c.n.trim() && !c.tb && c.lines.length && !canta(c) && a.lines.length && !canta(a) && (a.m || '') === (c.m || '') && (a.k || '') === (c.k || '')) o[o.length - 1] = { ...a, lines: [...a.lines, ...c.lines] }; else o.push(c); return o; }, []);
+const seq = c => ' ' + c.lines.flatMap(l => l.ev.filter(e => e.c).map(e => e.c)).join(' ') + ' ';
+// separa a música em cifra limpa e tablaturas por parte
+const separa = s0 => { const s = inicio(s0), partes = [], secs = []; let ult = ''; let p = null, solto = null;
+  for (const c of s.sections) { const n = c.n.trim(), lines = [], bs = []; let ac = '', t = '', tem = false, blk = null; if (n || !p) p = null; if (n) ult = n;
+    const linha = x => { blk ||= bs[bs.push({ c: ac, t, l: [] }) - 1]; ac = ''; t = ''; blk.l.push(...x); tem = true; }, fecha = () => { if (blk && blk.l.length >= 4) blk = null; };
+    for (const [i, l] of c.lines.entries()) { const mine = l.ev.filter(e => ehTab(e.r)), ev = l.ev.flatMap(e => !ehTab(e.r) ? [e] : e.r.a ? [{ ...e, r: { ...e.r, x: '' } }] : []); let x = l.x;
+      for (const e of mine) { const ls = e.r.x.split('\n'); if (blk && blk.l.length + ls.length > 6) blk = null; if (e.r.i && e.r.i !== 'Guitarra') t = [e.r.i, t].filter(Boolean).join(' · '); linha(ls); bs.key ||= e.r.key; }
+      if (LT.test(x) && x.includes('|')) { linha([x]); x = ''; } else if (NOTA.test(x) && c.lines[i + 1]?.ev.some(e => ehTab(e.r))) { t = x.trim(); x = ''; }
+      else if (x.trim() || ev.length) { fecha(); blk = null; } if (!x.trim() && l.x.trim() && !ev.length) continue;
+      if (!mine.length || x.trim() || ev.length) lines.push({ ...l, x, ev }); if (!x.trim() && ev.some(e => e.c)) ac = ev.filter(e => e.c).map(e => e.c).join(' '); }
+    const tocada = tem && lines.every(l => !l.x.trim());
+    if (tem) { if (!p) { p = { id: c.id, n: n || ult || partes.at(-1)?.n || 'Tablatura', c, bs: [] }; partes.push(p); } p.bs.push(...bs); p.key ||= bs.key; }
+    // acordes soltos entre uma tablatura e outra viram uma linha só, dentro da mesma parte
+    if (tocada && !n && solto) { const all = lines.flatMap(l => l.ev), u = solto.lines.at(-1); if (all.length) { if (u && !u.x.trim()) solto.lines[solto.lines.length - 1] = { ...u, ev: [...u.ev, ...all] }; else solto.lines.push({ ...lines[0], ev: all }); } if (!solto.lines.length) solto.tb = p.id; else delete solto.tb; continue; }
+    const novo = { ...c, lines, ...(tocada && { tt: 1 }) }; if (!lines.length && !n && tem) continue; if (tocada && !lines.length) novo.tb = p.id; secs.push(novo); solto = tocada ? novo : null; if (!tem) p = null; }
+  // repetido em seguida vira "2 vezes"; parte igual a uma anterior vira um aviso com o nome dela
+  const igual = b => JSON.stringify([b.c, b.t, b.l]), vistas = new Map(); for (const q of partes) { q.bs = emenda(q.bs).reduce((o, b) => { const a = o.at(-1); if (a && igual(a) === igual(b)) a.v++; else o.push({ ...b, v: 1 }); return o; }, []); const k = JSON.stringify([q.key, q.bs]); if (vistas.has(k)) q.ig = vistas.get(k); else vistas.set(k, q.n); } return { s: { ...s, sections: secs }, partes }; };
+let tabAberta = ''; const comTab = () => !easy() && !drum();
+const semTab = s => avisos(separa(s).s);
+const campoTab = (s, partes) => { if (!partes.length || !comTab()) return ''; const n = steps(s) - capo(s) + tr();
+  const dica = q => { const base = baseOf(s, q.c), up = M.dist(q.key || base, M.move(base, n)); return up ? `<p>Escrita em ${esc(q.key || base)}. Neste tom, toque ${up <= 6 ? up + (up > 1 ? ' casas' : ' casa') + ' acima' : 12 - up + (up < 11 ? ' casas' : ' casa') + ' abaixo'}.</p>` : ''; }, uma = new Set(partes.map(dica)).size === 1;
+  return `<details class="tabs" data-s="${esc(s.id)}" ${tabAberta === s.id ? 'open' : ''}><summary>Tablaturas</summary>${uma ? dica(partes[0]) : ''}${partes.map(q => { const base = baseOf(s, q.c);
+    return `<section id="tb-${esc(q.id)}"><h4>${esc(q.n)}</h4>${uma ? '' : dica(q)}${q.ig ? `<p>Igual a ${esc(q.ig)}.</p>` : q.bs.map(b => `${b.c || b.t || b.v > 1 ? `<b>${esc([b.c.split(' ').filter(Boolean).map(c => M.chord(c, n, M.move(base, n))).join('  '), b.t, b.v > 1 ? b.v + ' vezes' : ''].filter(Boolean).join('  '))}</b>` : ''}<pre tabindex="0">${esc(b.l.join('\n'))}</pre>`).join('')}</section>`; }).join('')}</details>`; };
+// Simplificado: a música vai direta. Partes extras sem letra (passagem, solo, riff...) não aparecem; introdução, final e o que se canta ficam. No sax e na bateria nada some.
+const EX = '(?:passage[mn]s?|solos?|riffs?|interl[uú]dios?|instrumental|varia[cç](?:[aã]o|[oõ]es)|dedilhados?|frases?|viradas?)(?![\\p{L}])', EXTRA = new RegExp('(?:^|[^\\p{L}])' + EX, 'iu'), EX0 = new RegExp('^[^\\p{L}]*' + EX, 'iu'), RAIZ = /intro|in[ií]cio|estrofe|verso|refr[aã]o|coro|ponte|final|parte/i;
+const extra = n => EX0.test(n) || EXTRA.test(n) && !RAIZ.test(n), AVISO = new RegExp('^\\s*(?:[A-G][^\\s(\\[]*\\s+)*[(\\[][^)\\]]*' + EX + '[^)\\]]*[)\\]]\\s*$', 'iu');
+const SOEX = new RegExp('^[^\\p{L}]*' + EX + '[^\\p{L}]*$', 'iu');
+const direta = s => { let ext = false, ant = ''; const secs = juntaBlocos(s.sections.filter(c => { const n = txt(c.n), rep = c.tt && !canta(c) && (VARI.test(c.n) || n && (n === ant || INI.test(ant) && INI.test(n))); if (n && !rep) ant = n; return !rep; }).map(c => ({ ...c, lines: c.lines.filter(l => !(AVISO.test(l.x) && !l.ev.some(e => e.c))).map(l => ({ ...l, ev: l.ev.filter(e => !e.r && !(e.t && SOEX.test(e.t))) })).filter(l => l.x.trim() || l.ev.length) })).filter(c => { const canta = c.lines.some(l => /\p{L}/u.test(l.x) && !NOTA.test(l.x)); if (c.n.trim()) ext = extra(c.n); else if (canta) ext = false; return canta || !ext && (c.lines.length || c.vt); })); return secs.length ? { ...s, sections: resume(s, secs) } : s; };
+// repetição no Simplificado: o que vem igual em seguida aparece uma vez, com "2x". Qualquer diferença na letra ou nos acordes mantém as duas
+const txt = x => x.toLowerCase().replace(/[^\p{L}\d ]/gu, '').replace(/\s+/g, ' ').trim(), canta = c => c.lines.some(l => /\p{L}/u.test(l.x));
+const lin = l => { const its = [...l.ev].sort((a, b) => a.p - b.p || (a.o || 0) - (b.o || 0)); return JSON.stringify([txt(l.x), its.map(e => [e.c ? M.simple(e.c) : 't:' + e.t, l.x.trim() ? l.x.slice(0, e.p).split(/\s+/).length : 0])]); };
+const corpo = c => JSON.stringify([c.m || '', c.k || '', c.lines.map(l => [lin(l), l.v || 1])]), jaX = n => /\d\s*x|\bbis\b/i.test(n);
+const resume = (s, secs) => { const I = /^\W*(intro|in[ií]cio)/i;
+  secs = secs.map(c => ({ ...c, lines: c.lines.reduce((o, l) => { const a = o.at(-1); if (a && !l.x.trim() && !a.x.trim() && lin(a) === lin(l)) o[o.length - 1] = { ...a, v: (a.v || 1) + 1 }; else o.push(l); return o; }, []) }));
+  // título de estrofe que só tinha os acordes da tablatura passa para a letra que vem logo abaixo
+  secs = secs.flatMap((c, i) => { const d = secs[i + 1]; if (c.tt && c.n.trim() && !I.test(c.n) && d && !d.n.trim() && canta(d) && (d.m || '') === (c.m || '')) { d.n = c.n; return []; } return [c]; });
+  const bl = []; for (const c of secs) { if (c.n.trim() || !bl.length) bl.push([c]); else bl.at(-1).push(c); }
+  const igual = (a, b) => a.length === b.length && !jaX(b[0].n) && !jaX(a[0].n) && a.every((c, i) => corpo(c) === corpo(b[i])) && (txt(a[0].n) === txt(b[0].n) || a.some(canta)), out = [];
+  for (let b of bl) { const a = out.at(-1); if (a && a.b.length === 1 && b.length === 1 && b[0].vt && !b[0].lines.length && txt(a.b[0].n) === txt(b[0].n) && !jaX(b[0].n)) { a.v++; continue; } if (a && igual(a.b, b)) { a.v++; continue; }
+    // segunda introdução em seguida, diferente: fica só a primeira
+    if (a && !a.b.slice(1).some(canta) && I.test(a.b[0].n) && I.test(b[0].n) && (a.b[0].m || '') === (b[0].m || '')) { b = b.filter(canta); if (b.length) out.push({ b, v: 1 }); continue; }
+    out.push({ b, v: 1 }); }
+  return out.flatMap(({ b, v }) => { const r = []; for (const c of b) { const a = r.at(-1); if (a && !c.n.trim() && (r.length > 1 || !a.n.trim()) && corpo({ ...a, v: 0 }) === corpo(c)) a.v++; else r.push({ ...c, v: 1 }); } if (v > 1) { if (r.length === 1 || r[0].n.trim()) r[0].v = v * (r.length === 1 ? r[0].v : 1); } return r; }); };
+const vezes = (v, c = '') => v > 1 ? `<i class="x2${c}" aria-label="${v} vezes">${v}x</i>` : '';
+// aviso solto com acorde ("Bm (passagem)") que veio lido como letra: o acorde vai para o verso de baixo, o rótulo sai
+const avisos = s => ({ ...s, sections: s.sections.map(c => { const o = []; let q = null; const solta = () => { if (q) o.push(q); q = null; };
+  for (const l of c.lines) { if (AVISO.test(l.x) && !l.ev.length) { solta(); const cs = l.x.replace(/[(\[].*/, '').trim().split(/\s+/).filter(M.isChord); if (cs.length) q = { ...l, x: '', ev: cs.map((c, i) => ({ p: 0, ...(i && { o: i * 4 }), c })) }; continue; }
+    const m = { ...l, ev: l.ev.filter(e => !(e.t && SOEX.test(e.t))) }; if (q && m.x.trim() && !m.ev.length) { m.ev = q.ev; q = null; } else solta(); if (m.x.trim() || m.ev.length || !l.ev.length) o.push(m); }
+  solta(); return { ...c, lines: o }; }) });
+// Avançado: um título por parte. Nada de acorde se perde: o que sai da cifra está em Tablaturas; onde esse campo não existe (sax, bateria), só os títulos se juntam
+const INI = /^\W*(intro|in[ií]cio)/i, VARI = /^\W*(varia[cç]|dedilhado|frase|base|batida|levada|ritmo|arranjo|viol[aã]o|guitarra|baixo|teclado)/i;
+const umTitulo = s => { const tab = comTab(), out = []; let secs = s.sections.map(c => ({ ...c, lines: [...c.lines] })), ja = new Set(), ant = null;
+  if (tab) secs = secs.filter(c => { const n = txt(c.n), rep = c.tt && n && ant && ant.n === n && ant.sung; if (n && !rep) ant = { n, sung: canta(c) }; else if (!n && ant && canta(c)) ant.sung = true; return !rep; });
+  if (tab) secs = secs.filter(c => !(c.tt && VARI.test(c.n) && !canta(c)));
+  secs = secs.flatMap((c, i) => { const d = secs[i + 1], n = txt(c.n), vazia = !c.lines.length && !c.tb && !c.vt, passa = n && d && !d.n.trim() && (d.m || '') === (c.m || '') && (vazia || tab && c.tt && !c.tb && !INI.test(c.n) && !extra(c.n) && canta(d));
+    if (passa) { d.n = c.n; return []; } if (vazia && !ja.has(n)) return []; if (n) ja.add(n); return [c]; });
+  // "Refrão" vazio depois de um refrão escrito fica: quer dizer tocar de novo
+  let dono = null; for (const c of juntaBlocos(secs)) { const a = dono, n = c.n.trim(), mesma = a && (a.m || '') === (c.m || '') && (a.k || '') === (c.k || '') && (n ? INI.test(a.n) && INI.test(n) || txt(a.n) === txt(n) && !(canta(a) && canta(c)) && (c.lines.length || c.tb) : INI.test(a.n) && !canta(a) && !canta(c));
+    if (mesma) { const q = canta(a) || canta(c); // a cópia dos acordes que veio com a tablatura não entra de novo
+      if (tab && c.tt && !q && seq(a).includes(seq(c))) continue; if (tab && a.tt && (canta(c) && !INI.test(n) || !q && seq(c).includes(seq(a)))) { a.lines = [...c.lines]; delete a.tt; delete a.tb; continue; }
+      a.lines.push(...c.lines); if (a.lines.length) delete a.tb; continue; } out.push(c); if (n) dono = c; else if (canta(c) || !dono || out.at(-2) !== dono) dono = null; }
+  return { ...s, sections: out }; };
+const cifra = s => { const r = separa(view(s)); r.s = avisos(r.s); if (easy() && !sx() && !drum()) return chords(direta(r.s)); if (!comTab()) r.s.sections.forEach(c => delete c.tb); return chords(umTitulo(r.s)) + campoTab(s, r.partes); };
+document.addEventListener('toggle', e => { const d = e.target; if (d.classList?.contains('tabs')) { if (d.open) tabAberta = d.dataset.s; else if (tabAberta === d.dataset.s) tabAberta = ''; } }, true);
+act.irtab = b => { const d = $('.tabs'); if (!d) return; stop(); d.open = true; tabAberta = d.dataset.s; const t = document.getElementById('tb-' + b.dataset.v); if (t) scrollTo({ top: t.getBoundingClientRect().top + scrollY - $('.bar').offsetHeight - 12, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); };
+// ao colar: emenda os bloquinhos antes da leitura, para "B|10|" não virar letra
+const juntaTab = raw => { const out = []; let g = null, prev = null, vazio = []; const lim = s => s.replace(/[\u200b-\u200f\u2060\ufeff]/g, '');
+  const fim = () => { if (!g) return; const curto = prev && g.length === prev.n && g.every((x, i) => x.length <= 8 && corda(x) === corda(out[prev.i + i])) && prev.ls.every(x => !x.endsWith('|')); if (curto) { const w = Math.max(...prev.ls.map(x => x.length)); g.forEach((x, i) => { out[prev.i + i] = prev.ls[i] = prev.ls[i].padEnd(w, '-') + x.slice(2); }); } else { out.push(...vazio); prev = { i: out.length, n: g.length, ls: [...g] }; out.push(...g); } vazio = []; g = null; };
+  for (const o of raw.split('\n')) { const s = lim(o); if (LT.test(s) && s.trim().length > 2) { if (g?.length === 6) fim(); (g ||= []).push(abre1(s)); continue; } fim(); if (!s.trim()) { vazio.push(o); continue; } out.push(...vazio, o); vazio = []; prev = null; }
+  fim(); return [...out, ...vazio].join('\n'); };
+// cópia com uma linha em branco entre todas as linhas: sem apertar, o acorde se separa da letra dele
+const aperta = raw => { const L = raw.replace(/\r/g, '').split('\n').map(s => s.replace(/[\u200b\ufeff]/g, '').trim()), cheias = L.filter(Boolean).length; let pares = 0; for (let i = 1; i < L.length; i++) if (L[i] && L[i - 1]) pares++; const ac = s => s && !!M.chordRow(s), le = s => s && !ac(s) && s[0] !== '['; if (L.some((s, i) => ac(s) && le(L[i + 1])) || L.filter((s, i) => ac(s) && !L[i + 1] && le(L[i + 2])).length < 2) return raw; if (cheias < 6 || pares > Math.max(1, cheias * .1)) return raw;
+  return raw.replace(/\r/g, '').replace(/\n([^\S\n]*\n)+/g, m => (m.match(/\n/g).length > 2 ? '\n\n' : '\n')); };
+// desenho de acorde escrito em casas ("G 320003", "D = X X 0 2 3 2") não é letra
+const semDesenho = raw => raw.split('\n').filter(s => !/^[\s\u200b]*[A-G][^\s:=]*\s*[:=]?\s*[xX\d](?:\s*[xX\d]){5}\s*$/.test(s)).join('\n');
+// título que o leitor não conhece ("Solo de guitarra:", "Estribilho: C G") ganha colchetes; "[Refrão]" repetido sem nada embaixo vira "(Refrão)", que aparece como título com "repete"
+const CAB = /^\s*((?:intro(?:du[cç][aã]o)?|in[ií]cio|abertura|verso|estrofe|(?:primeira|segunda|terceira|quarta) parte|p[oó]s[- ]refr[aã]o|pr[eé][- ]?refr[aã]o|refr[aã]o|estribilho|coro|ponte|final|encerramento|coda|solo|riff|interl[uú]dio|instrumental|passagem|vocalise|especial)(?!\p{L})[^:\[\]|]{0,30}):\s*(.*)$/iu;
+const nomeia = raw => { const lim = s => s.replace(/[\u200b-\u200f\u2060\ufeff]/g, ''), T = s => { const m = /^\s*\[([^\]]{3,})\]\s*$/.exec(lim(s)); return m && !M.isChord(m[1].trim()) ? m[1].trim() : ''; };
+  const L = raw.split('\n').map(o => { const m = CAB.exec(lim(o)); return m && (!m[2].trim() || M.chordRow(m[2])) ? `[${m[1].trim()}] ${m[2]}`.trimEnd() : o; }), ja = new Set();
+  return L.flatMap((o, i) => { const n = T(o); if (!n) { const m = /^\s*\[([^\]]{3,})\]\s*\S/.exec(lim(o)); if (m) ja.add(txt(m[1])); return [o]; } const d = L.slice(i + 1).find(s => lim(s).trim()), so = d == null || !!T(d) || /^\s*\[[^\]]{4,}\]/.test(lim(d)); if (!so) ja.add(txt(n)); return so && ja.has(txt(n)) && PAR.test(`(${n})`) ? ['', `(${n})`, ''] : [o]; }).join('\n'); };
+const arruma = raw => juntaTab(nomeia(semDesenho(aperta(raw))));
+// ao tirar menus e anúncios, a leitura da página corta o que não tem letra perto; o que é da música (tablatura, acordes, título) e está encostado nas pontas volta
+const pontas = (t, c) => { const i = t.indexOf(c); if (i < 0) return ['', '']; const lim = s => s.replace(/[\u200b-\u200f\u2060\ufeff]/g, ''), n = s => (M.chordRow(lim(s)) || []).filter(e => e.c).length, meu = s => { const x = lim(s); return !x.trim() || LT.test(x) && x.trim().length > 2 || NOTA.test(x) || n(s) > 1 || /^\s*\[[^\]]{3,}\]/.test(x) || PAR.test(`(${x.trim()})`) || (m => m && (!m[2].trim() || n(m[2])))(CAB.exec(x)); };
+  const a = t.slice(0, i).split('\n'), b = t.slice(i + c.length).split('\n'), junto = (L, k) => meu(L[k]) || n(L[k]) === 1 && [L[k - 1], L[k + 1]].some(x => x != null && LT.test(lim(x)) && x.trim()); a.pop(); let j = a.length, k = 0; while (j > 0 && junto(a, j - 1)) j--; while (k < b.length && junto(b, k)) k++; return [a.slice(j).join('\n'), b.slice(0, k).join('\n')]; };
+
+// ---------- modo exibição ----------
+// Dois toques em campo vazio, com uma música aberta para ler: some tudo menos a cifra; dois toques de novo mostram os menus. Um toque ou arrastar nunca traz o menu.
+// exb guarda o endereço da música: ao trocar de música ele não bate mais e a próxima abre com os menus.
+let exb = '', exT = 0, exSaiu = -1e9, toque = null, antes = null;
+const lendo = () => !draft && !form && !!cur() && !onAp(), exOn = () => !!exb && exb === hash() && lendo();
+const SETA = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'}"/></svg>`;
+// vizinhas no repertório aberto (culto, show, evento...); no Banco não há
+const vizinhas = () => { if (!cid()) return []; const c = cult(cid()), a = c.items.filter(i => songs.some(x => x.id === i.s)), n = a.findIndex(i => i.s === id()); return n < 0 ? [] : [a[n - 1], a[n + 1]].map(i => i && { v: `c-${c.id}--${i.s}`, t: titleOf(i) }); };
+// chamado no fim de cada render()
+const exMostra = () => { if (exb && !exOn()) exb = ''; const on = !!exb; document.body.classList.toggle('exib', on); document.body.classList.toggle('lendo', lendo()); let f = $('#exf'); if (!on) { f?.remove(); return; }
+  if (!f) { f = document.createElement('div'); f.id = 'exf'; document.body.append(f); }
+  const [a, p] = vizinhas(), b = (x, d, t) => x ? `<button data-a="exvai" data-v="${esc(x.v)}" aria-label="${t}: ${esc(x.t)}">${SETA(d)}</button>` : '<i></i>', h = b(a, -1, 'Música anterior') + '<span>2 toques: mostrar menu</span>' + b(p, 1, 'Próxima música');
+  f.classList.toggle('so', !a && !p); if (f.dataset.h !== h) { f.innerHTML = h; f.dataset.h = h; } };
+const exAcende = () => { const f = $('#exf'); if (!f) return; f.classList.add('on'); clearTimeout(exT); exT = setTimeout(() => $('#exf')?.classList.remove('on'), 2000); };
+const exTroca = () => { if (!exb && !lendo()) return; if (sp) spOff(); const folha = $('.sheet'); if (!folha) return; const topo = exb ? 0 : $('.bar').getBoundingClientRect().bottom, L = [...folha.querySelectorAll('[data-line],[data-ln],h3')], el = L.find(e => e.getBoundingClientRect().top >= topo - 2), y = el?.getBoundingClientRect().top, comeco = exb ? scrollY < 20 : folha.getBoundingClientRect().top >= topo;
+  exb = exb ? '' : hash(); exMostra(); if (comeco) scrollTo(0, 0); else if (el) scrollBy(0, el.getBoundingClientRect().top - y); if (exb) exAcende(); getSelection()?.removeAllRanges(); };
+const vazio = t => !t.closest?.('button,a,input,select,textarea,label,summary,pre,audio,[role=button],[data-a],dialog,.dock,.bar,header,#mn,#toast,#exf');
+document.addEventListener('pointerdown', e => { if (!e.isPrimary) { toque = antes = null; return; } if (exOn() && !e.target.closest?.('dialog')) exAcende(); toque = !e.button && lendo() && !dlg.open && vazio(e.target) ? { x: e.clientX, y: e.clientY, t: e.timeStamp, s: scrollY } : null; if (!toque) antes = null; });
+document.addEventListener('pointercancel', () => { toque = antes = null; });
+document.addEventListener('pointerup', e => { const p = toque; toque = null; if (!p || !e.isPrimary) return; if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 12 || e.timeStamp - p.t > 350) { antes = null; return; }
+  if (antes && p.t - antes.t < 350 && Math.hypot(p.x - antes.x, p.y - antes.y) < 40) { antes = null; exTroca(); } else antes = { x: p.x, y: p.y, t: e.timeStamp }; });
+document.addEventListener('mousedown', e => { if (e.detail > 1 && lendo() && vazio(e.target)) e.preventDefault(); }); // no computador, dois cliques não marcam a palavra
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && exOn() && !dlg.open) exTroca(); });
+// logo depois da seta, um segundo toque no mesmo lugar cairia em "Próxima": não pula duas músicas
+act.exvai = b => { exSaiu = performance.now(); act.open(b); };
+document.addEventListener('click', e => { if (performance.now() - exSaiu < 500 && e.target.closest('[data-a]')) { e.stopPropagation(); e.preventDefault(); } }, true);
+
 // ---------- início ----------
 const start = async d => {
   if (d?.draft) { draft = d.draft; draft.vs ||= {}; dv = d.dv || ''; dh = d.dh || hash(); pend = d.pend || null; added = new Map(d.added || []); isNew = d.isNew; hist = d.hist || []; } if (d?.form) { form = d.form; pend = d.pend || null; }
@@ -1061,6 +1216,7 @@ const start = async d => {
   try {
     db = await window.claude?.use?.('db') ?? null;
     if (!db) return fail();
+    voltaBusca();
     const rec = window.LOUVOR?.recebe?.(); // cifra vinda do favorito "Enviar para o app"
     if (rec === 'grupo') toast('Para receber a cifra, saia e entre com a senha de editor');
     else if (rec) { form = { title: rec.t, artist: rec.a, raw: rec.x }; if (rec.t && M.parse(rec.x).length) { act.formok(); if (rec.few) toast('Veio pouca cifra: o site só mostrou parte da música'); } else { render(); toast(rec.x ? 'Complete o que faltou e continue' : 'Não achei a cifra nessa página. Copie e cole aqui'); } }

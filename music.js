@@ -161,8 +161,9 @@ const Music = (() => {
       const vm = VOICE.exec(x.slice(cut));
       if (vm) { cut += vm[0].length; who = /^b/i.test(vm[1]) ? 'back' : /^t/i.test(vm[1]) ? 'all' : 'min'; }
       x = x.slice(cut).trimEnd();
-      const ev = [...(ch || []), ...inl].map(e => { const p = Math.max(0, e.p - cut), o = Math.min(12, p - x.length); return o > 0 && x ? { ...e, p: x.length, o } : { ...e, p: Math.min(x.length, p) }; });
-      ch = null; add(line(x, who, ev));
+      const lead = /^\s*/.exec(s)[0].length, esc12 = Math.min(1, 12 / (lead || 1)); let antes = false;
+      const ev = [...(ch || []), ...inl].map(e => { if (x && !inl.includes(e) && e.p + String(e.c || e.t).length < lead) { antes = true; return { ...e, p: 0, o: Math.max(1, Math.round(e.p * esc12)) }; } const p = Math.max(0, e.p - cut), o = Math.min(12, p - x.length); return o > 0 && x ? { ...e, p: x.length, o } : { ...e, p: Math.min(x.length, p) }; });
+      ch = null; add(line(x, who, ev)); if (antes) sec.lines.at(-1).g = [{ p: 0, n: Math.min(12, lead) }];
     }
     flush();
     const got = secs.filter(s => s.lines.length); got.forEach(s => s.lines.forEach(squeeze));
