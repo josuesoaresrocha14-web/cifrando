@@ -16,10 +16,14 @@
     let a = l.findIndex((s, i) => head(s) || song(i)), b = l.length - 1; const tom = l.findIndex(s => Music.written(s)), h = l.findIndex((s, i) => i > tom && (head(s) || song(i))); if (tom >= 0 && h >= 0) a = h;
     while (b > a && !song(b)) b--; if (a < 0 || !song(b)) return '';
     const from = raw.indexOf(l[a]), end = b + (txt(l[b + 1]) ? 1 : 0); let left = end - a + 1, to = from; while (left && to < raw.length) if (raw[to++].trim()) left--; return raw.slice(from, to).join('\n'); };
+  // batida e andamento não são letra
+  const calm = t => { let off = false; return t.split('\n').filter(s => { const c = s.replace(zw, '').trim(); if (head(s)) off = /^\[\s*(ritmo|batida|strumming)/i.test(c); else if (row(s)) off = false; return !off && !/^\d+\s*bpm\b|^tempo\s+\d+\s*:/i.test(c); }).join('\n'); };
   const read = d => {
     if (d.v !== 2) return { t: str(d.t, 120), a: str(d.a, 120), x: str(d.x, 60000) };
-    const all = str(d.b, 60000), pre = (Array.isArray(d.p) ? d.p : []).map(x => str(x, 60000)).sort((a, b) => rows(b) - rows(a))[0] || '', sel = str(d.s, 60000);
-    let x = sel.trim().length > 40 ? sel : rows(pre) > 1 ? pre : crop(all);
+    const all = str(d.b, 60000), sel = str(d.s, 60000), ps = (Array.isArray(d.p) ? d.p : []).map(x => str(x, 60000)).filter((x, i, l) => (rows(x) || head(x.split('\n').find(s => s.trim()) || '')) && l.indexOf(x) === i);
+    // alguns sites põem cada parte da música em um bloco: junta todos, salvo quando um só já tem quase tudo (os outros são repetição)
+    const best = [...ps].sort((a, b) => rows(b) - rows(a))[0] || '', sum = ps.reduce((n, x) => n + rows(x), 0), pre = rows(best) >= sum * .6 ? best : ps.join('\n\n'), page = crop(all);
+    let x = calm(sel.trim().length > 40 ? sel : rows(pre) > 1 && rows(page) <= rows(pre) * 1.3 + 1 ? pre : page);
     if (x && !Music.written(x)) { // tom e forma do capotraste ficam fora do bloco da cifra
       const flat = all.replace(zw, ''), key = Music.written(flat), form = /forma(?:to)?s?\s+dos\s+acordes\s+no\s+tom\s+d[eo]\s+([A-G][#b]?m?)(?![a-z])/i.exec(flat)?.[1], capo = +(/capotraste\s*:?\s*(?:na\s+)?(\d+)/i.exec(flat)?.[1] || 0);
       const cs = x.split('\n').flatMap(s => (row(s) || []).filter(e => e.c).map(e => e.c)), low = key && capo ? Music.move(key, -capo) : '', f = form || (low && Music.detect(cs) === low ? low : '');
@@ -30,5 +34,6 @@
     return { t: t.replace(/^cifra\s*(de|:)?\s+/i, '').slice(0, 120), a: a.slice(0, 120), x };
   };
   // fica guardado até entrar com a senha de editor; depois de aberto, some
-  LOUVOR.recebe = () => { const v = sessionStorage.getItem(K); if (!v) return null; if (!LOUVOR.edita()) return 'grupo'; sessionStorage.removeItem(K); return read(JSON.parse(v)); };
+  LOUVOR.recebe = () => { const v = sessionStorage.getItem(K); if (!v) return null; if (!LOUVOR.edita()) return 'grupo'; sessionStorage.removeItem(K); try { localStorage.setItem('recebido', v); } catch {} // último envio, para copiar em enviar.html e investigar erro
+    const r = read(JSON.parse(v)); r.few = !!r.x && rows(r.x) < 5; return r; };
 })();

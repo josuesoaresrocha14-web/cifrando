@@ -15,9 +15,10 @@ button,.bt{display:block;width:100%;min-height:52px;margin-top:10px;border:0;bor
 <li data-n="1">Aperte <b>Ctrl + Shift + B</b> para mostrar a barra de favoritos.</li>
 <li data-n="2">Arraste este botão para a barra.<a class="bt" id="bm">Enviar para o app</a></li></ol>
 <h2>Usar</h2><ol><li data-n="1">Abra a cifra e clique em <b>Enviar para o app</b> na barra de favoritos.</li><li data-n="2">Confira e salve. Na primeira vez, entre com a senha de editor.</li></ol></section>
+<section id="err" hidden><h2>A música veio errada?</h2><p>Copie o que chegou e cole na conversa com o Claude.</p><button type="button" id="ce">Copiar o que chegou</button></section>
 <p class="sw"><a href="#" id="sw"></a><a href="./">Abrir o app</a></p></main>
 <script src="botao.js"></script><script>
 const $=i=>document.getElementById(i),code=BOTAO(new URL('./',location.href).href.split('#')[0]);let pc=!/iPhone|iPad|Android/.test(navigator.userAgent)&&!(navigator.maxTouchPoints>1&&/Mac/.test(navigator.userAgent));
 const show=()=>{$('cel').hidden=pc;$('pc').hidden=!pc;$('sw').textContent=pc?'Ver no iPhone':'Ver no computador'};show();$('bm').href=code;$('bm').onclick=e=>{e.preventDefault();alert('Arraste o botão para a barra de favoritos.')};$('sw').onclick=e=>{e.preventDefault();pc=!pc;show()};
-$('cp').onclick=async()=>{try{await navigator.clipboard.writeText(code);$('cp').textContent='Copiado'}catch{$('tx').hidden=false;$('tx').value=code;$('tx').select()}};
+const cp=async(b,t)=>{try{await navigator.clipboard.writeText(t);b.textContent='Copiado'}catch{$('tx').hidden=false;$('tx').value=t;$('tx').select()}};$('cp').onclick=()=>cp($('cp'),code);const last=localStorage.getItem('recebido');$('err').hidden=!last;$('ce').onclick=()=>cp($('ce'),last);
 </script></body></html>
