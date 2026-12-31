@@ -166,8 +166,32 @@ const Music = (() => {
     }
     flush();
     const got = secs.filter(s => s.lines.length); got.forEach(s => s.lines.forEach(squeeze));
-    got.forEach((s, i) => { s.n ||= s.lines.some(l => l.x) ? 'Parte ' + ++auto : i ? 'Instrumental' : 'Intro'; });
+    got.forEach((s, i) => { if (!s.n && s.lines.some(l => l.x)) { s.n = 'Parte ' + ++auto; s.auto = 1; } s.n ||= i ? 'Instrumental' : 'Intro'; });
     return got;
+  };
+
+  // nome das partes que o site não nomeou (auto): pelas repetições da letra e pelo nome da música, que costuma estar no refrão
+  const label = (secs, title = '') => {
+    const flat = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), txt = s => flat(s.lines.map(l => l.x).filter(Boolean).join(' '));
+    const like = (a, b) => { if (a === b) return true; const x = a.split(' '), y = b.split(' '); if (Math.min(x.length, y.length) < 4) return false; const m = new Map(); x.forEach(w => m.set(w, (m.get(w) || 0) + 1)); let n = 0; for (const w of y) if (m.get(w) > 0) { n++; m.set(w, m.get(w) - 1); } return n * 2 / (x.length + y.length) >= .85; };
+    const L = secs.map((s, i) => ({ s, i, t: txt(s) })).filter(o => o.t), auto = L.filter(o => o.s.auto), G = []; if (!auto.length) return secs;
+    for (const o of L) { o.g = G.find(g => like(g.t, o.t)); if (!o.g) G.push(o.g = { t: o.t, at: [] }); o.g.at.push(L.indexOf(o)); }
+    const named = L.filter(o => !o.s.auto);
+    if (named.length) { // o site nomeou algumas: parte igual leva o mesmo nome; pedaço sem nome continua a parte de cima
+      for (const o of auto) { const k = o.g.at.map(i => L[i]).find(x => !x.s.auto), up = L[L.indexOf(o) - 1]; if (k) o.s.n = k.s.n.replace(/\s+final$/i, ''); else if (up) o.s.n = up.s.n; }
+    } else {
+      const ti = flat(title.replace(/\(.*?\)/g, '')), has = g => ti.length > 3 && g.t.includes(ti), far = g => g.at.some((x, i) => i && x - g.at[i - 1] > 1), R = G.filter(far); if (!R.length) { secs.forEach(s => delete s.auto); return secs; }
+      const score = g => g.at.length + (has(g) ? 1.5 : 0) + (g.at[0] ? .5 : 0) + (g.at.at(-1) === L.length - 1 ? .25 : 0), main = [...R].sort((a, b) => score(b) - score(a) || b.at[0] - a.at[0])[0]; main.n = 'Refrão';
+      const at = i => L[i]?.g, prev = []; for (let i = main.at[0] - 1; R.includes(at(i)) && at(i) !== main && at(i).at[0] === i; i--) prev.unshift(at(i));
+      if (prev[0]?.at[0] === 0) prev.shift().n = 'Verso';
+      if (prev.length > 1) prev.forEach((g, i) => g.n = i ? 'Refrão' : 'Pré-refrão'); else if (prev.length) prev[0].n = has(main) && !has(prev[0]) || main.at.length > prev[0].at.length || main.at[0] > 1 && L[0].g.n === 'Verso' ? 'Pré-refrão' : 'Refrão';
+      for (let i = main.at[0] + 1; at(i) && !at(i).n && R.includes(at(i)) && at(i).at.every(x => at(x - 1)?.n === 'Refrão' || at(x - 1) === at(i)); i++) at(i).n = 'Refrão';
+      const again = main.at.find((x, i) => i && x - main.at[i - 1] > 1) ?? main.at.at(-1); for (const g of G) g.n ||= g.at[0] > again ? 'Ponte' : 'Verso';
+      const v = G.filter(g => g.n === 'Verso'); for (const o of L) o.s.n = o.g.n === 'Verso' && v.length > 1 ? 'Verso ' + (v.indexOf(o.g) + 1) : o.g.n;
+      // pré-refrão só vale se vier refrão em seguida e se for uma frase de verdade, não um "oh" solto
+      L.forEach((o, i) => { if (o.s.n === 'Pré-refrão' && (L[i + 1]?.s.n !== 'Refrão' && L[i + 1]?.s.n !== 'Pré-refrão' || o.t.split(' ').length < 4)) o.s.n = 'Refrão'; });
+    }
+    secs.forEach(s => delete s.auto); return secs;
   };
 
   // mantém cada acorde na mesma palavra quando a letra é corrigida
@@ -194,6 +218,6 @@ const Music = (() => {
     }
     song.key = key;
   };
-  return { simple, isChord, bare, chordRow, chord, notes, shape, field, bass, detect, written, syllables, parse, reanchor, copyChords, rekey, move, dist, keys, isMinor, line, uid, MAJ, MIN };
+  return { simple, isChord, bare, chordRow, chord, notes, shape, field, bass, detect, written, syllables, parse, label, reanchor, copyChords, rekey, move, dist, keys, isMinor, line, uid, MAJ, MIN };
 })();
 if (typeof module !== 'undefined') module.exports = Music;

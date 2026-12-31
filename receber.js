@@ -35,6 +35,6 @@
   };
   // fica guardado até entrar com a senha de editor; depois de aberto, some
   LOUVOR.recebe = () => { const v = sessionStorage.getItem(K); if (!v) return null; if (!LOUVOR.edita()) return 'grupo'; sessionStorage.removeItem(K); try { localStorage.setItem('recebido', v); } catch {} // último envio, para copiar em enviar.html e investigar erro
-    window.claude.use('db').then(b => b.doc('diag/recebido').set({ v: v.slice(0, 400000), em: new Date().toISOString() })).catch(() => {}); // teste: último envio no banco, para investigar erro de leitura
+    window.claude.use('db').then(b => b.doc('diag/recebido').delete()).catch(() => {}); // apaga o envio guardado durante o teste de 31/12; tirar esta linha depois
     const r = read(JSON.parse(v)); r.few = !!r.x && rows(r.x) < 8; return r; };
 })();

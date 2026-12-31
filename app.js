@@ -33,6 +33,7 @@ const instName = () => inst() === 'sax' ? 'Sax ' + saxOf()[0].toLowerCase() : IN
 const capo = s => draft || sx() || drum() ? 0 : my(s).capo ?? pref.songs[s.id]?.capo ?? 0;
 // popover: o aviso aparece também por cima de uma janela aberta
 const toast = t => { const o = $('#toast'); o.textContent = t; try { o.popover = 'manual'; o.hidePopover(); o.showPopover(); } catch {} clearTimeout(tt); tt = setTimeout(() => $('#toast').textContent = '', 3200); };
+const loose = c => /^Parte \d+$/.test(c.n) && c.lines.some(l => l.x); // nome dado pelo app, não pelo site
 const mark = () => { hist.push(JSON.stringify({ d: draft, pn })); if (hist.length > 60) hist.shift(); };
 const find = lid => { for (const s of draft.sections) { const i = s.lines.findIndex(l => l.id === lid); if (i >= 0) return { s, i, l: s.lines[i] }; } };
 const bare = k => k.split('~')[0];
@@ -735,7 +736,7 @@ const act = {
   tomuse: b => { if (form.key === b.dataset.v) delete form.key; else form.key = b.dataset.v; $('#f-tom').innerHTML = tomBox(); },
   formok: () => {
     if (!form.title.trim()) return toast('Escreva o nome da música');
-    const secs = M.parse(form.raw);
+    const secs = M.label(M.parse(form.raw), form.title);
     if (!secs.length) return toast('Cole a letra para continuar');
     const all = secs.flatMap(s => s.lines.flatMap(l => l.ev.filter(e => e.c).map(e => e.c))), real = M.written(form.raw), form1 = M.shape(form.raw), key = real && form1 || real || M.detect(all);
     secs.forEach(s => s.lines.forEach(l => { if (l.r) l.r.key = key; }));
@@ -814,7 +815,8 @@ const act = {
   saxok: b => { pref.inst = 'sax'; pref.sax = b.dataset.v; keep(); menu.off(); act.mute(); render(); },
   saxf: b => { pref[b.dataset.v === 'c' ? 'sxc' : 'sxo'] = b.checked ? 0 : 1; keep(); pn = null; render(); },
   geral: () => { shut(); mark(); const s = songs.find(x => x.id === draft.id), g = drum() ? noChord(withV(s, dv)) : withV(s, dv); draft.sections = clone(sx() ? shiftAll(g, sx()) : g).sections; pn = null; snap = null; render(); toast('Igual à Geral. Salve para valer.'); },
-  more: () => open_(`<h3>Mais opções</h3><div class="old">${pref.tab === 'musicos' && inst() ? '<button data-a="geral"><b>Voltar a seguir a Geral</b><small>Tira o que esta aba mudou</small></button>' : boss() ? '<button data-a="meta"><b>Dados da música</b><small>Nome, artista, tom, andamento</small></button>' : ''}${pref.tab === 'musicos' ? '<button data-a="intro"><b>Adicionar introdução ou solo</b><small>Uma parte só com cifras ou riff</small></button>' : ''}</div><button data-a="shut">Voltar</button>`),
+  autoname: () => { shut(); mark(); const was = draft.sections.map(c => c.n).join(); draft.sections.forEach(c => { if (loose(c)) c.auto = 1; }); M.label(draft.sections, draft.title); if (was === draft.sections.map(c => c.n).join()) { hist.pop(); toast('Não achei partes repetidas nesta música. Dê os nomes em Editar trechos'); } else toast('Confira os nomes das partes e salve'); render(); },
+  more: () => open_(`<h3>Mais opções</h3><div class="old">${pref.tab === 'musicos' && inst() ? '<button data-a="geral"><b>Voltar a seguir a Geral</b><small>Tira o que esta aba mudou</small></button>' : boss() ? '<button data-a="meta"><b>Dados da música</b><small>Nome, artista, tom, andamento</small></button>' : ''}${boss() && !inst() && !dv && draft.sections.some(loose) ? '<button data-a="autoname"><b>Reconhecer as partes</b><small>Troca “Parte 1, 2, 3” por verso, pré-refrão, refrão e ponte</small></button>' : ''}${pref.tab === 'musicos' ? '<button data-a="intro"><b>Adicionar introdução ou solo</b><small>Uma parte só com cifras ou riff</small></button>' : ''}</div><button data-a="shut">Voltar</button>`),
   // ver acordes: ao ligar, pergunta o instrumento; o painel mostra só ele
   dic: () => { if (!pref.dic) return open_('<h3>Ver acordes em qual?</h3><div class="row two2"><button data-a="dicok" data-v="teclado">Teclado</button><button data-a="dicok" data-v="violao">Violão</button></div>', 'mid'); pref.dic = ''; keep(); render(); toast('Desenho dos acordes desligado'); },
   dicok: b => { pref.dic = b.dataset.v; keep(); shut(); render(); toast('Toque em um acorde para ver o desenho'); },
