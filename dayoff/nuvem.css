@@ -1,0 +1,6 @@
+#entrar,#importar{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:24px;overflow:auto;background:linear-gradient(165deg,#232323,#0b0b0b 55%,#090909);color:#fff}
+#entrar[hidden]{display:none}#entrar form,#importar form{width:100%;max-width:320px}
+#entrar svg{display:block;width:92px;height:85px;margin:0 auto 14px}#entrar h1{text-align:center;font-size:31px;letter-spacing:.05em;text-transform:uppercase;margin-bottom:32px}
+#entrar small{display:block;font-size:14px;font-weight:500;letter-spacing:.3em;margin-bottom:5px}
+#entrar button{width:100%;min-height:50px;background:#ea4339;color:#101418}#entrar [role=alert]{min-height:24px;margin:8px 0;font-weight:600}
+#entrar :focus-visible,#importar :focus-visible{outline-color:#fff}#importar h1{font-size:26px}#importar a{color:#fff;font-weight:700}
