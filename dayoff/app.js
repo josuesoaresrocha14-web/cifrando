@@ -275,7 +275,7 @@ const riff = (s, l, base, e, cls) => {
 const soTab = e => ehTab(e.r) && !e.r.a;
 const chordLine = (s, l, base) => {
   const ed = !!draft, n = steps(s) - capo(s) + tr(), key = M.move(base, n), x = l.x, L = x.length;
-  if (!ed && !l.ev.length && !l.g?.length) return x ? `<p class="ln" data-ln="${esc(l.id)}">${esc(x)}</p>` : '';
+  if (!ed && !l.ev.length && !l.g?.length) return x ? `<p class="ln lc" data-ln="${esc(l.id)}">${esc(x)}</p>` : '';
   const G = new Map((l.g || []).filter(v => v.p < L).map(v => [v.p, v.n])), mid = p => p > 0 && p < L && x[p] !== ' ' && x[p - 1] !== ' '; // no meio da palavra só há vazio se a pessoa abriu
   const its = l.ev.map((e, i) => { const p = Math.min(e.p, L); return { ...e, i, p, o: mid(p) && !G.has(p) ? 0 : e.o || 0 }; });
   if (ed) for (let i = its.length; i--;) if (soTab(its[i])) its.splice(i, 1); // na edição a tablatura é um card só por bloco
@@ -287,7 +287,7 @@ const chordLine = (s, l, base) => {
   const lane = (es, gap) => gap ? es.map((e, k) => `${!k && e.o ? `<i style="width:${e.o}ch"></i>` : ''}<span style="${es[k + 1]?.o > e.o ? `${x.trim() ? '' : 'min-'}width:${es[k + 1].o - e.o}ch` : ''}">${chip(e)}</span>`).join('') : es.map(chip).join('');
   const cell = (es, gap) => { const c = es.filter(e => e.c), t = es.filter(e => !e.c); return `<span class="c${gap ? '' : ' free'}">${lane(c, gap)}</span>${t.length ? `<span class="n${ed && !gap ? ' solo' : ''}">${lane(t, gap)}</span>` : ''}`; };
   const here = p => p < L ? its.filter(e => e.p === p && !e.o) : [], sel1 = p => pn?.l === l.id && pn.p === p;
-  const hole = (p, es) => `<span class="s gap${G.has(p) ? ' wide0' : ''}" data-g="${p}"${ed && p === L && x.trim() && !es.length ? ' data-livre' : ''}${G.has(p) ? ` style="width:${G.get(p)}ch"` : ''}>${cell(es, true)}${p === L ? ed ? `<button class="end${sel1(p) ? ' on' : ''}" data-a="at" data-l="${esc(l.id)}" data-p="${L}" aria-label="Adicionar depois da letra">+</button>` : x ? '<span></span>' : '' : '<span> </span>'}</span>`;
+  const hole = (p, es) => `<span class="s gap${G.has(p) ? ' wide0' : ''}" data-g="${p}"${ed && p === L && x.trim() && !es.length ? ' data-livre' : ''}${p === L && x.trim() ? ' data-fim' : ''}${G.has(p) ? ` style="width:${G.get(p)}ch"` : ''}>${cell(es, true)}${p === L ? ed ? `<button class="end${sel1(p) ? ' on' : ''}" data-a="at" data-l="${esc(l.id)}" data-p="${L}" aria-label="Adicionar depois da letra">+</button>` : x ? '<span></span>' : '' : '<span> </span>'}</span>`;
   const cuts = new Set(its.filter(e => !e.o).map(e => e.p)); if (ed) M.syllables(x).forEach(p => cuts.add(p));
   const seg = (a, b) => { const t = esc(x.slice(a, b)); return `<span class="s">${cell(here(a))}${ed ? `<button class="${sel1(a) && !pn.o ? 'on' : ''}" data-a="at" data-l="${esc(l.id)}" data-p="${a}">${t}</button>` : `<span>${t}</span>`}</span>`; };
   const holes = [...new Set([...its.filter(e => e.o && e.p < L).map(e => e.p), ...G.keys()])]; let out = '';
@@ -440,35 +440,52 @@ const inteira = (cl, box, ed) => { const its = [...cl.querySelectorAll('.gap .c>
   if (k >= 1) return; for (const x of w) x.s.style.minWidth = 0; cl.style.fontSize = Math.max(.7, Math.floor(k * 200) / 200) + 'em'; if (k >= .7) return;
   if (n * .85 < W * 1.75) cl.style.fontSize = '.85em'; // em duas linhas dá para ler maior
   cl.classList.add('qb'); let y = its[0].offsetTop; for (const s of its) if (s.offsetTop > y + 4) { y = s.offsetTop; s.classList.add('ct'); } };
+// acordes que não cabem lado a lado, nesta ordem: andam para a direita (no fim da linha, pela faixa livre ao lado da letra); abre-se um espaço entre duas palavras, nunca dentro delas; a palavra desce com os acordes dela. Só exibição: nada disso é salvo
+const FORA = 12; // quanto o acorde pode entrar na margem da tela
+const emFila = (cl, box, so) => {
+  const ed = !!cl.closest('.ed'), els = [...cl.querySelectorAll(ed ? '.c .mv' : '.c b')], lim = box.right + (ed ? FORA - 16 : FORA), ini = box.left + (ed ? 16 : 0); if (!els.length) return;
+  const fs = parseFloat(getComputedStyle(els[0].querySelector('b') || els[0]).fontSize), gap = Math.round(fs * (so ? .5 : .6)), D = fs * .8, S = [...cl.querySelectorAll('.s')], word = q => q.closest('.w'), topo = q => { while (q.parentElement !== cl) q = q.parentElement; return q; }, solto = new Set();
+  const abre = (q, d) => { if (q.dataset.ab == null) q.dataset.ab = q.style.marginRight; q.style.marginRight = (parseFloat(q.style.marginRight) || 0) + Math.ceil(d) + 'px'; };
+  let rows; for (let volta = 0; volta < 60; volta++) { rows = new Map(); let mexeu = false;
+    for (const el of els) { const r = el.getBoundingClientRect(), s = el.closest('.s'), k = so ? Math.round(r.top) : s.offsetTop; if (!rows.has(k)) rows.set(k, []); rows.get(k).push({ el, s, x: r.left, w: r.width, h: r.height }); }
+    for (const [k, v] of rows) { let end = -1e9; const ult = so ? null : word(S.filter(q => q.offsetTop === k && !q.matches('.gap')).at(-1) || cl);
+      for (const [n, x] of v.entries()) { x.to = Math.max(x.x, end + gap); const d = x.to - x.x, a = v[n - 1];
+        if (!so && d > D && a && a.s !== x.s && !solto.has(x.el) && !(ult && word(x.s) === ult) && !(x.s.matches('.gap') && x.s === S.at(-1))) { const i = S.indexOf(a.s), j = S.indexOf(x.s); let m = j - 1; while (m >= i && word(S[m]) && word(S[m]) === word(S[m + 1])) m--;
+          if (m >= i) { abre(S[m], d); mexeu = true; break; } solto.add(x.el); } // dentro de uma palavra a letra não se separa: o acorde anda
+        if (solto.has(x.el)) { let q = S.indexOf(x.s); while (word(S[q + 1]) === word(x.s) && S[q + 1]) q++; const z = S[q + 1], fim = word(x.s).getBoundingClientRect().right; // passou do fim da palavra: a próxima abre lugar para ele
+          if (z && z.offsetTop === k && x.to > fim - gap) { const e = x.to + x.w + gap / 2 - z.getBoundingClientRect().left; if (e > 1) { abre(S[q], e); mexeu = true; break; } } }
+        end = x.to + x.w; }
+      if (mexeu) break; let R = lim; for (const x of [...v].reverse()) { x.to = Math.min(x.to, R - x.w); R = x.to - gap; }
+      if (so) continue; // não coube nem com a faixa da direita: a palavra do acorde que ficaria fora do lugar desce com ele
+      const f = v.filter(x => x.x - x.to > D || x.to < ini - 1).at(-1); if (!f) continue; const T = topo(f.s), first = T.getBoundingClientRect().left <= ini + 2; let alvo = first ? null : T;
+      if (!alvo) { const z = topo(v.at(-1).s); if (z !== T) alvo = z; } if (alvo && !alvo.previousElementSibling?.matches('.qbl')) { const b = document.createElement('i'); b.className = 'qbl'; alvo.before(b); mexeu = true; break; } }
+    if (!mexeu) break; }
+  for (const v of rows.values()) { const falta = ini - v[0].to; // mais acordes do que a tela comporta em uma palavra só: diminuem juntos
+    if (falta > 1 && !so) { const W = v.reduce((a, x) => a + x.w + gap, -gap), q = Math.max(.55, (lim - ini) / W); let at = ini; for (const x of v) { const c = x.el.matches('b') ? x.el : x.el.querySelector('b') || x.el; x.el.dataset.fs = 1; c.style.fontSize = Math.floor(fs * q * 10) / 10 + 'px'; const r = x.el.getBoundingClientRect(); x.x = r.left; x.w = r.width; x.to = at; at += x.w + gap * q; } }
+    for (const x of v) { const d = Math.round(x.to - x.x); if (d) x.el.style.left = d + 'px'; }
+    // área de toque: cresce até a metade do caminho para a vizinha, sem encobrir
+    if (ed) v.forEach((x, i) => { const css = (n, d) => x.el.style.setProperty(n, Math.max(0, Math.min(16, d)) + 'px'); css('--hl', i ? (x.to - v[i - 1].to - v[i - 1].w) / 2 : 16); css('--hr', v[i + 1] ? (v[i + 1].to - x.to - x.w) / 2 : 16); }); } };
+const semFila = cl => { cl.querySelectorAll('.qbl').forEach(e => e.remove()); for (const q of cl.querySelectorAll('[data-ab]')) { q.style.marginRight = q.dataset.ab; delete q.dataset.ab; } for (const q of cl.querySelectorAll('.c .mv,.c b')) { q.style.left = ''; q.style.fontSize = ''; } };
 // cada linha que se vê na tela trabalha sozinha, mesmo quando a frase quebrou: ponto, copiar e arrastar pegam só os acordes dela. Só na edição; a letra salva não muda. Linha só de acordes é um compasso e fica inteira
 const filas = cl => { const out = []; for (const s of cl.querySelectorAll('.s')) { const r = s.getBoundingClientRect(), z = out.at(-1); if (z && (cl.matches('.so') || r.top < z.bottom - 4)) { z.top = Math.min(z.top, r.top); z.bottom = Math.max(z.bottom, r.bottom); z.s.push(s); } else out.push({ n: out.length, top: r.top, bottom: r.bottom, s: [s] }); } return out; };
 const filaAt = (cl, y) => { const d = f => y < f.top ? f.top - y : y > f.bottom ? y - f.bottom : 0; return filas(cl).reduce((a, f) => d(f) < d(a) ? f : a); };
 const cifrasDe = f => f.s.flatMap(s => [...s.querySelectorAll('.c .mv')]);
-// o "+" fica na altura dos acordes, no fim de cada linha que se vê: depois da letra ou do último acorde, o que for mais longe
+// o "+" fica na altura dos acordes, no fim de cada linha que se vê: depois da letra ou do último acorde, o que for mais longe. Sem lugar ali, desce para a altura da letra, na faixa livre da direita
 const tailP = (l, p) => { const es = l.ev.filter(e => e.p === p && e.o && !e.r); return es.length ? Math.max(...es.map(e => e.o + wide(e))) : 1; };
 const mais = (cl, box, so) => { cl.querySelectorAll('.maisf').forEach(b => b.remove()); if (so) return; const fs = filas(cl), W = box.width, fim = cl.querySelector('.end'); if (!fim) return; fim.style.left = fim.style.top = '';
   for (const f of fs) { const ult = f.s.at(-1), last = ult.contains(fim), w = f.s.filter(s => s.dataset.g == null).at(-1), cs = cifrasDe(f).map(b => b.getBoundingClientRect()), c0 = f.s[0].querySelector('.c').getBoundingClientRect(); let b = fim;
     if (!last) { const z = w?.lastElementChild; if (!z || fs[f.n + 1]?.s.every(s => s.contains(fim))) continue; b = document.createElement('button'); b.className = 'maisf'; b.textContent = '+'; b.setAttribute('aria-label', 'Adicionar no fim desta linha'); Object.assign(b.dataset, { a: 'atf', l: cl.dataset.line, p: +z.dataset.p + z.textContent.trimEnd().length }); cl.append(b); }
-    const r = b.getBoundingClientRect(), hi = Math.max(box.left, ...cs.map(c => c.right + 8)), x = Math.min(Math.max(hi, w ? w.getBoundingClientRect().right : 0), box.right - r.width), base = cs.length ? Math.max(...cs.map(c => c.top + c.height / 2)) : c0.bottom - 13 * Math.min(1, zm);
-    if (!last && x < hi) { b.remove(); continue; }
+    const r = b.getBoundingClientRect(), hi = Math.max(box.left, ...cs.map(c => c.right + 8)), x = Math.min(Math.max(hi, f.s[0].getBoundingClientRect().left, w ? w.getBoundingClientRect().right : 0), box.right - r.width), cheio = x < hi, base = cheio ? f.bottom - 14 * Math.min(1, zm) : cs.length ? Math.max(...cs.map(c => c.top + c.height / 2)) : c0.bottom - 13 * Math.min(1, zm);
     if (last) { b.style.left = x - r.left + 'px'; b.style.top = base - r.top - r.height / 2 + 'px'; } else { b.style.left = x - box.left + 'px'; b.style.top = base - box.top - r.height / 2 + 'px'; } } };
 const fit = () => { lado();
-  for (const cl of document.querySelectorAll('.sheet .cl')) {
+  for (const cl of document.querySelectorAll('.sheet .cl')) { semFila(cl);
     const box = cl.getBoundingClientRect(), its = [...cl.querySelectorAll('.n>*')];
     // observação mais larga que a letra embaixo dela abre o mesmo espaço da leitura: lá o trecho vai até a próxima cifra, aqui é cortado por sílaba
     if (cl.closest('.ed:not(.bat)')) for (const n of cl.querySelectorAll('.n.solo')) { const s = n.closest('.s'), k = [...n.children].filter(e => !e.matches('.rf')), w = [...n.children].reduce((a, e) => a + (e.matches('.rf') ? 0 : e.getBoundingClientRect().width), 0) + 6 * n.children.length; if (!k.length) continue;
       let z = s, t = s.getBoundingClientRect().width; while (z.nextElementSibling?.matches('.s:not(.gap)') && !z.nextElementSibling.querySelector('.c>*,.n')) { z = z.nextElementSibling; t += z.getBoundingClientRect().width; } if (w > t) z.style.marginRight = w - t + 'px'; }
-    // cifras apertadas: a seguinte anda um pouco ou sobe um degrau, sem empurrar a letra. No máximo dois andares, sempre na ordem
+    // uma cifra nunca fica em cima da outra: todas na mesma altura e na ordem (emFila)
     const so = cl.matches('.so') && !cl.closest('.bat'); if (so) inteira(cl, box, !!cl.closest('.ed'));
-    { const ed = !!cl.closest('.ed'), lim = box.right - (ed ? 16 : 0), els = [...cl.querySelectorAll(ed ? '.c .mv' : '.c b')], rows = new Map(), gap = els.length ? Math.round(parseFloat(getComputedStyle(els[0]).fontSize) * (so ? .5 : .6)) : 6;
-      for (const el of els) { const r = el.getBoundingClientRect(), k = so ? Math.round(r.top) : el.closest('.s').offsetTop; if (!rows.has(k)) rows.set(k, []); rows.get(k).push({ el, x: r.left, w: r.width, h: (ed ? Math.max(r.height, 32 * Math.min(1, zm)) : r.height) + 2 }); }
-      for (const v of rows.values()) { const end = [-1e9, -1e9]; let top = 0, last = -1e9; const hh = Math.max(...v.map(x => x.h));
-        for (const x of v) { const s = end.map(e => Math.max(0, e + gap - x.x, last - x.x)); x.lv = s[0] <= 14 || s[0] <= s[1] + 4 ? 0 : 1; x.to = x.x + s[x.lv]; end[x.lv] = x.to + x.w; last = x.to; top = Math.max(top, x.lv); }
-        const R = [lim, lim]; for (const x of [...v].reverse()) { x.to = Math.min(x.to, R[x.lv] - x.w); R[x.lv] = x.to - gap; }
-        for (const x of v) { const d = Math.round(x.to - x.x); if (d) x.el.style.left = d + 'px'; if (x.lv) x.el.style.bottom = hh + 'px'; }
-        // área de toque: cresce até a metade do caminho para a vizinha, sem encobrir
-        if (ed) for (const lv of [0, 1]) { const q = v.filter(x => x.lv === lv), css = (x, n, d) => x.el.style.setProperty(n, Math.max(0, Math.min(16, d)) + 'px'); q.forEach((x, i) => { css(x, '--hl', i ? (x.to - q[i - 1].to - q[i - 1].w) / 2 : 16); css(x, '--hr', q[i + 1] ? (q[i + 1].to - x.to - x.w) / 2 : 16); if (top && !lv) css(x, '--ht', 6); }); }
-        if (top) new Set(v.map(x => x.el.closest('.c'))).forEach(c => c.style.minHeight = 2 * hh + 'px'); } }
+    if (!cl.closest('.bat')) emFila(cl, box, so);
     for (const r of cl.querySelectorAll('.rf')) { const b = r.firstElementChild, over = b.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 16 : 0); if (over > 0) b.style.marginLeft = -over + 'px'; }
     if (cl.closest('.bat')) for (const x of its) { const v = x.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 16 : 0); if (v > 0) x.style.marginLeft = -v + 'px'; }
     if (its.length > 1) { const put = []; its.map(el => { const c = el.matches('.mv') ? el : el.querySelector('.riff,.rf>span,.mv,em') || el, r = c.getBoundingClientRect(); return { el, row: el.closest('.s').offsetTop, a: r.left, b: r.right, h: r.height + 3 }; }).sort((x, y) => x.row - y.row || x.a - y.a).forEach(x => { let up = 0; for (const y of put) if (y.row === x.row && y.b > x.a - 2 && y.a < x.b + 2) up = Math.max(up, y.up + y.h); x.up = up; put.push(x); }); put.forEach(x => { if (x.up) x.el.style.marginBottom = x.up + 'px'; }); }
@@ -477,10 +494,11 @@ const fit = () => { lado();
     // o ponto fica perto da cifra da ponta, no lado com mais espaço livre
     const row = all[0].closest('.s').offsetTop, cs = all.filter(b => b.closest('.s').offsetTop === row).map(b => b.getBoundingClientRect()), lo = Math.min(...cs.map(r => r.left)) - box.left, hi = Math.max(...cs.map(r => r.right)) - box.left, W = box.width, left = lo > W - hi;
     g.classList.toggle('gl', left);
-    const mb = so ? null : [...cl.querySelectorAll('.maisf,.end')].map(b => b.getBoundingClientRect()).find(r => r.top < f.bottom && r.bottom > f.top), bate = x => mb && x + 36 > mb.left - box.left && x < mb.right - box.left;
+    const mb = so ? null : [...cl.querySelectorAll('.maisf,.end')].map(b => b.getBoundingClientRect()).find(r => r.top < f.bottom && r.bottom > f.top), bate = x => mb && x + 36 > mb.left - box.left && x < mb.left - box.left + 20;
     // linha cheia dos dois lados: o ponto vai para o maior vazio entre duas cifras
     const o = [...cs].sort((a, b) => a.left - b.left), hole = o.slice(1).map((r, i) => ({ x: o[i].right - box.left, w: r.left - o[i].right })).sort((a, b) => b.w - a.w)[0], low = cs.reduce((a, r) => r.top > a.top ? r : a);
-    g.style.left = (Math.max(lo, W - hi) < 42 && hole?.w > 44 ? hole.x + hole.w / 2 - 18 : left ? Math.max(0, lo - 46) : Math.min(W - 36, hi + 10)) + 'px'; if (bate(parseFloat(g.style.left))) { const q = mb.right - box.left, v = [lo - 46, q + 2, hole?.w > 44 ? hole.x + hole.w / 2 - 18 : -1, mb.left - box.left - hi > 40 ? hi + 2 : -1].find(x => x >= -8 && x <= W - 34 && !bate(x)); if (v != null) g.style.left = Math.max(0, v) + 'px'; } g.style.top = low.top + low.height / 2 - box.top - g.offsetHeight / 2 + 'px';
+    g.style.left = (Math.max(lo, W - hi) < 42 && hole?.w > 44 ? hole.x + hole.w / 2 - 18 : left ? Math.max(0, lo - 46) : Math.min(W - 36, hi + 10)) + 'px'; if (bate(parseFloat(g.style.left))) { const q = mb.left - box.left + 20, v = [lo - 46, q, hole?.w > 44 ? hole.x + hole.w / 2 - 18 : -1, mb.left - box.left - hi > 40 ? hi + 2 : -1].find(x => x >= -8 && x <= W - 34 && !bate(x)); if (v != null) g.style.left = Math.max(0, v) + 'px'; } g.style.top = low.top + low.height / 2 - box.top - g.offsetHeight / 2 + 'px';
+    if (!so) { const x = parseFloat(g.style.left); if (cs.some(r => x + 30 > r.left - box.left && x + 6 < r.right - box.left)) { const q = f.s.filter(s => !s.matches('.gap')).at(-1); g.style.left = Math.min(W - 70, (q ? q.getBoundingClientRect().right - box.left : 16) + 8) + 'px'; g.style.top = f.bottom - box.top - 14 * Math.min(1, zm) - g.offsetHeight / 2 + 'px'; } }
     if (so && Math.max(lo, W - hi) < 42 && !(hole?.w > 44)) g.style.top = low.bottom - box.top - 6 + 'px'; // linha cheia só de acordes: o ponto desce, sem encobrir
     }
   }
