@@ -19,8 +19,8 @@
   // batida e andamento não são letra
   const calm = t => { let off = false; return t.split('\n').filter(s => { const c = s.replace(zw, '').trim(); if (head(s)) off = /^\[\s*(ritmo|batida|strumming)/i.test(c); else if (row(s)) off = false; return !off && !/^\d+\s*bpm\b|^tempo\s+\d+\s*:/i.test(c); }).join('\n'); };
   const read = d => {
-    if (d.v !== 2) return { t: str(d.t, 120), a: str(d.a, 120), x: str(d.x, 60000) };
-    const all = str(d.b, 60000), sel = str(d.s, 60000), ps = (Array.isArray(d.p) ? d.p : []).map(x => str(x, 60000)).filter((x, i, l) => (rows(x) || head(x.split('\n').find(s => s.trim()) || '')) && l.indexOf(x) === i);
+    if (!(d.v >= 2)) return { t: str(d.t, 120), a: str(d.a, 120), x: str(d.x, 60000) };
+    const all = str(d.b, 60000), sel = str(d.s, 60000), ps = (Array.isArray(d.p) ? d.p : []).map((x, i) => { const a = str(x, 60000), b = str(d.q?.[i], 60000); return rows(b) > rows(a) ? b : a; }).filter((x, i, l) => (rows(x) || head(x.split('\n').find(s => s.trim()) || '')) && l.indexOf(x) === i);
     // alguns sites põem cada parte da música em um bloco: junta todos, salvo quando um só já tem quase tudo (os outros são repetição)
     const best = [...ps].sort((a, b) => rows(b) - rows(a))[0] || '', sum = ps.reduce((n, x) => n + rows(x), 0), pre = rows(best) >= sum * .6 ? best : ps.join('\n\n'), page = crop(all);
     let x = calm(sel.trim().length > 40 ? sel : rows(pre) > 1 && rows(page) <= rows(pre) * 1.3 + 1 ? pre : page);
