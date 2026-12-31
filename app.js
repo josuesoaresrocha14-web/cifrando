@@ -1052,7 +1052,7 @@ const start = async d => {
     if (!db) return fail();
     const rec = window.LOUVOR?.recebe?.(); // cifra vinda do favorito "Enviar para o app"
     if (rec === 'grupo') toast('Para receber a cifra, saia e entre com a senha de editor');
-    else if (rec) { form = { title: rec.t, artist: rec.a, raw: rec.x }; if (rec.t && M.parse(rec.x).length) { act.formok(); if (rec.few) toast('Veio pouca cifra. Confira se a página do site mostrou a música inteira'); } else { render(); toast(rec.x ? 'Complete o que faltou e continue' : 'Não achei a cifra nessa página. Copie e cole aqui'); } }
+    else if (rec) { form = { title: rec.t, artist: rec.a, raw: rec.x }; if (rec.t && M.parse(rec.x).length) { act.formok(); if (rec.few) toast('Veio pouca cifra: o site só mostrou parte da música'); } else { render(); toast(rec.x ? 'Complete o que faltou e continue' : 'Não achei a cifra nessa página. Copie e cole aqui'); } }
     db.collection('cultos').onSnapshot(snap => {
       if (!snap.docs.length && snap.metadata?.fromCache) return;
       cultsOk = true; grade = cleanG(clone(snap.docs.find(x => x.id === 'grade')?.data() || {})); cults = snap.docs.filter(x => x.id !== 'grade').map(x => cleanC({ ...clone(x.data()), id: x.id })); if (!draft && !form && document.activeElement?.id !== 'q') render();
