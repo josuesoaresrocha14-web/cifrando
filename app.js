@@ -232,7 +232,7 @@ const chordLine = (s, l, base) => {
   if (!ed && easy()) { let was = null; for (let k = 0; k < its.length; k++) { const e = its[k]; if (!e.c) continue; const c = M.simple(e.c); if (was && was.s === c && was.c !== e.c) { was.c = e.c; its.splice(k--, 1); continue; } was = { s: c, c: e.c }; its[k] = { ...e, c }; } }
   const chip = e => { const on = pn?.l === l.id && e.i === (pn.tab === 'ob' ? pn.t : pn.e) ? ' on' : ''; if (e.r) return riff(s, l, base, e, on); const cn = e.c && M.chord(e.c, n, key), t = e.c ? `<b${!ed && pref.dic && !sx() ? ` role="button" tabindex="0" class="dc" data-a="chd" data-v="${esc(cn)}" data-k="${esc(M.chord(e.c, steps(s), M.move(base, steps(s))))}"` : ''}>${esc(cn)}</b>` : `<em>${esc(e.t)}</em>`;
     return ed ? `<button class="mv${on}" data-a="ev" data-l="${esc(l.id)}" data-e="${e.i}">${t}</button>` : t; };
-  const lane = (es, gap) => gap ? es.map((e, k) => `${!k && e.o ? `<i style="width:${e.o}ch"></i>` : ''}<span style="${es[k + 1]?.o > e.o ? `width:${es[k + 1].o - e.o}ch` : ''}">${chip(e)}</span>`).join('') : es.map(chip).join('');
+  const lane = (es, gap) => gap ? es.map((e, k) => `${!k && e.o ? `<i style="width:${e.o}ch"></i>` : ''}<span style="${es[k + 1]?.o > e.o ? `${x.trim() ? '' : 'min-'}width:${es[k + 1].o - e.o}ch` : ''}">${chip(e)}</span>`).join('') : es.map(chip).join('');
   const cell = (es, gap) => { const c = es.filter(e => e.c), t = es.filter(e => !e.c); return `<span class="c${gap ? '' : ' free'}">${lane(c, gap)}</span>${t.length ? `<span class="n${ed && !gap ? ' solo' : ''}">${lane(t, gap)}</span>` : ''}`; };
   const here = p => p < L ? its.filter(e => e.p === p && !e.o) : [], sel1 = p => pn?.l === l.id && pn.p === p;
   const hole = (p, es) => `<span class="s gap${G.has(p) ? ' wide0' : ''}" data-g="${p}"${G.has(p) ? ` style="width:${G.get(p)}ch"` : ''}>${cell(es, true)}${p === L ? ed ? `<button class="end${sel1(p) ? ' on' : ''}" data-a="at" data-l="${esc(l.id)}" data-p="${L}" aria-label="Adicionar depois da letra">+</button>` : x ? '<span></span>' : '' : '<span> </span>'}</span>`;
@@ -244,7 +244,7 @@ const chordLine = (s, l, base) => {
       const c = [g, ...[...cuts].filter(p => p > g && p < z).sort((i, j) => i - j), z]; q += `<span class="w" data-w="${g}">${c.slice(0, -1).map((p, i) => seg(p, c[i + 1])).join('')}</span>`; });
     out += at.length > 1 ? `<span class="wg">${q}</span>` : q; }
   const end = its.filter(e => e.p === L); if (ed || end.length) out += hole(L, end);
-  return `<div class="cl${hit === l.id ? ' hit' : ''}" data-line="${esc(l.id)}">${out}${ed && l.ev.some(e => e.c) ? '<button class="grab" aria-label="Arrastar todas as cifras desta linha"><i></i></button>' : ''}</div>`;
+  return `<div class="cl${x.trim() ? '' : ' so'}${hit === l.id ? ' hit' : ''}" data-line="${esc(l.id)}">${out}${ed && l.ev.some(e => e.c) ? '<button class="grab" aria-label="Arrastar todas as cifras desta linha"><i></i></button>' : ''}</div>`;
 };
 // zoom da edição: zm muda o tamanho da letra, das cifras e a largura da folha juntos, para a linha quebrar no mesmo lugar da leitura; acima de 1, a folha anda para os lados
 let zm = 1, pz = null;
@@ -351,6 +351,13 @@ const render = () => {
   exMostra(); photos(); fit(); if (zx && $('.zb')) $('.zb').scrollLeft = zx;
 };
 // depois de desenhar: riff comprido recua para caber, itens que se encostam sobem um degrau, e o ponto da linha vai para o lado livre
+// linha só de acordes = compasso: fica inteira. Primeiro encurta os vazios, depois diminui a letra só dela (até 70%); se ainda não couber, quebra e a continuação vem recuada, com marca
+const inteira = (cl, box, ed) => { const its = [...cl.querySelectorAll('.gap .c>span')]; if (!its.length) return; const x2 = cl.querySelector('.x2'), W = box.width - (ed ? 32 : 0) - (x2 ? x2.getBoundingClientRect().width + 8 : 0);
+  const i0 = cl.querySelector('.c>i'), w = its.map(s => { const b = s.firstElementChild.getBoundingClientRect().width, f = parseFloat(getComputedStyle(s).fontSize) * (s === its.at(-1) ? 0 : .7), r = s.getBoundingClientRect().width; return { s, n: b + f, x: Math.max(0, r - b - f) }; }), n = w.reduce((a, x) => a + x.n, 0), extra = w.reduce((a, x) => a + x.x, i0?.getBoundingClientRect().width || 0);
+  if (n + extra <= W + .5) return; const q = Math.max(0, Math.min(1, (W - n) / (extra || 1))), k = Math.min(1, W / n); if (i0) i0.style.width = i0.getBoundingClientRect().width * q + 'px'; for (const x of w) x.s.style.minWidth = x.n + x.x * q + 'px';
+  if (k >= 1) return; for (const x of w) x.s.style.minWidth = 0; cl.style.fontSize = Math.max(.7, Math.floor(k * 200) / 200) + 'em'; if (k >= .7) return;
+  if (n * .85 < W * 1.75) cl.style.fontSize = '.85em'; // em duas linhas dá para ler maior
+  cl.classList.add('qb'); let y = its[0].offsetTop; for (const s of its) if (s.offsetTop > y + 4) { y = s.offsetTop; s.classList.add('ct'); } };
 const fit = () => {
   for (const cl of document.querySelectorAll('.sheet .cl')) {
     const box = cl.getBoundingClientRect(), its = [...cl.querySelectorAll('.n>*')];
@@ -358,8 +365,9 @@ const fit = () => {
     if (cl.closest('.ed:not(.bat)')) for (const n of cl.querySelectorAll('.n.solo')) { const s = n.closest('.s'), k = [...n.children].filter(e => !e.matches('.rf')), w = [...n.children].reduce((a, e) => a + (e.matches('.rf') ? 0 : e.getBoundingClientRect().width), 0) + 6 * n.children.length; if (!k.length) continue;
       let z = s, t = s.getBoundingClientRect().width; while (z.nextElementSibling?.matches('.s:not(.gap)') && !z.nextElementSibling.querySelector('.c>*,.n')) { z = z.nextElementSibling; t += z.getBoundingClientRect().width; } if (w > t) z.style.marginRight = w - t + 'px'; }
     // cifras apertadas: a seguinte anda um pouco ou sobe um degrau, sem empurrar a letra. No máximo dois andares, sempre na ordem
-    { const ed = !!cl.closest('.ed'), lim = box.right - (ed ? 16 : 0), els = [...cl.querySelectorAll(ed ? '.c .mv' : '.c b')], rows = new Map(), gap = 6;
-      for (const el of els) { const r = el.getBoundingClientRect(), k = el.closest('.s').offsetTop; if (!rows.has(k)) rows.set(k, []); rows.get(k).push({ el, x: r.left, w: r.width, h: (ed ? Math.max(r.height, 32 * Math.min(1, zm)) : r.height) + 2 }); }
+    const so = cl.matches('.so') && !cl.closest('.bat'); if (so) inteira(cl, box, !!cl.closest('.ed'));
+    { const ed = !!cl.closest('.ed'), lim = box.right - (ed ? 16 : 0), els = [...cl.querySelectorAll(ed ? '.c .mv' : '.c b')], rows = new Map(), gap = els.length ? Math.round(parseFloat(getComputedStyle(els[0]).fontSize) * (so ? .5 : .6)) : 6;
+      for (const el of els) { const r = el.getBoundingClientRect(), k = so ? Math.round(r.top) : el.closest('.s').offsetTop; if (!rows.has(k)) rows.set(k, []); rows.get(k).push({ el, x: r.left, w: r.width, h: (ed ? Math.max(r.height, 32 * Math.min(1, zm)) : r.height) + 2 }); }
       for (const v of rows.values()) { const end = [-1e9, -1e9]; let top = 0, last = -1e9; const hh = Math.max(...v.map(x => x.h));
         for (const x of v) { const s = end.map(e => Math.max(0, e + gap - x.x, last - x.x)); x.lv = s[0] <= 14 || s[0] <= s[1] + 4 ? 0 : 1; x.to = x.x + s[x.lv]; end[x.lv] = x.to + x.w; last = x.to; top = Math.max(top, x.lv); }
         const R = [lim, lim]; for (const x of [...v].reverse()) { x.to = Math.min(x.to, R[x.lv] - x.w); R[x.lv] = x.to - gap; }
@@ -377,6 +385,7 @@ const fit = () => {
     // linha cheia dos dois lados: o ponto vai para o maior vazio entre duas cifras
     const o = [...cs].sort((a, b) => a.left - b.left), hole = o.slice(1).map((r, i) => ({ x: o[i].right - box.left, w: r.left - o[i].right })).sort((a, b) => b.w - a.w)[0], low = cs.reduce((a, r) => r.top > a.top ? r : a);
     g.style.left = (Math.max(lo, W - hi) < 42 && hole?.w > 44 ? hole.x + hole.w / 2 - 18 : left ? Math.max(0, lo - 46) : Math.min(W - 36, hi + 10)) + 'px'; g.style.top = low.top + low.height / 2 - box.top - g.offsetHeight / 2 + 'px';
+    if (so && Math.max(lo, W - hi) < 42 && !(hole?.w > 44)) g.style.top = low.bottom - box.top - 6 + 'px'; // linha cheia só de acordes: o ponto desce, sem encobrir
   }
 };
 
@@ -1223,8 +1232,10 @@ const exMostra = () => { if (exb && !exOn()) exb = ''; const on = !!exb; documen
   const [a, p] = vizinhas(), b = (x, d, t) => x ? `<button data-a="exvai" data-v="${esc(x.v)}" aria-label="${t}: ${esc(x.t)}">${SETA(d)}</button>` : '<i></i>', h = b(a, -1, 'Música anterior') + '<span>2 toques: mostrar menu</span>' + b(p, 1, 'Próxima música');
   f.classList.toggle('so', !a && !p); if (f.dataset.h !== h) { f.innerHTML = h; f.dataset.h = h; } };
 const exAcende = () => { const f = $('#exf'); if (!f) return; f.classList.add('on'); clearTimeout(exT); exT = setTimeout(() => $('#exf')?.classList.remove('on'), 2000); };
-const exTroca = () => { if (!exb && !lendo()) return; if (sp) spOff(); const folha = $('.sheet'); if (!folha) return; const topo = exb ? 0 : $('.bar').getBoundingClientRect().bottom, L = [...folha.querySelectorAll('[data-line],[data-ln],h3')], el = L.find(e => e.getBoundingClientRect().top >= topo - 2), y = el?.getBoundingClientRect().top, comeco = exb ? scrollY < 20 : folha.getBoundingClientRect().top >= topo;
-  exb = exb ? '' : hash(); exMostra(); if (comeco) scrollTo(0, 0); else if (el) scrollBy(0, el.getBoundingClientRect().top - y); if (exb) exAcende(); getSelection()?.removeAllRanges(); };
+const exTroca = () => { if (!exb && !lendo()) return; if (sp) spOff(); const folha = $('.sheet'); if (!folha) return; const topo = exb ? 0 : $('.bar').getBoundingClientRect().bottom, L = [...folha.querySelectorAll('[data-line],[data-ln],h3')], el = L.find(e => e.getBoundingClientRect().top >= topo - 2), y = el?.getBoundingClientRect().top;
+  exb = exb ? '' : hash(); exMostra(); const m = $('main.song'), anda = () => el ? el.getBoundingClientRect().top - y : 0; m?.style.removeProperty('--pe');
+  // nada se move ao entrar nem ao sair: só os menus somem. No fim da música, a folga de baixo cresce o que faltar
+  scrollBy({ top: anda(), behavior: 'instant' }); const f = anda(); if (exb && f > 1) { m.style.setProperty('--pe', f + 'px'); scrollBy({ top: anda(), behavior: 'instant' }); } if (exb) exAcende(); getSelection()?.removeAllRanges(); };
 const vazio = t => !t.closest?.('button,a,input,select,textarea,label,summary,pre,audio,[role=button],[data-a],dialog,.dock,.bar,header,#mn,#toast,#exf');
 document.addEventListener('pointerdown', e => { if (!e.isPrimary) { toque = antes = null; return; } if (exOn() && !e.target.closest?.('dialog')) exAcende(); toque = !e.button && lendo() && !dlg.open && vazio(e.target) ? { x: e.clientX, y: e.clientY, t: e.timeStamp, s: scrollY } : null; if (!toque) antes = null; });
 document.addEventListener('pointercancel', () => { toque = antes = null; });
