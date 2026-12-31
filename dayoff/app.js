@@ -1780,6 +1780,7 @@ for (const a of ['pers', 'pbpal', 'pbforma', 'pbtira', 'persok', 'refaz', 'cfim'
 // chamado no começo do render: devolve true quando a tela é dos perfis, e não do app
 const telaPerfil = () => { const pz = hash() === 'personalizar'; if (!pz && !cad) pb = null; pinta();
   if (!ig) { app.innerHTML = escolha(); return true; } if (!marcasOk && !semBanco) { app.innerHTML = '<p class="in">Abrindo…</p>'; return true; }
+  if (hash() === 'importar') { cad = 0; app.innerHTML = ''; return true; } // a tela de trazer os dados (nuvem.js) fica por cima; o cadastro inicial espera
   if (!cad && marcasOk && !marcas.has(ig)) { if (hash()) location.hash = ''; comeca(); cadDraw(); return true; } if (cad) { if (!$('.cad')) cadDraw(); return true; }
   if (pz && !boss()) { go(''); return true; } if (pz && !draft && !form) { if (!pb || !$('.pers')) { app.innerHTML = pers(); pinta(); rodaMonta(); } return true; } return false; };
 
