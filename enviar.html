@@ -3,22 +3,29 @@
 <style>*{box-sizing:border-box;margin:0}body{font:500 17px/1.5 Montserrat,system-ui,sans-serif;background:#0e5a73;color:#f3ede3;min-height:100vh;padding:28px 20px 48px}main{max-width:460px;margin:auto}h1{font-size:28px;line-height:1.15;margin-bottom:8px}h2{font-size:18px;margin:30px 0 12px}
 ol{list-style:none;padding:0;display:grid;gap:10px}li{background:#0a4459;border-radius:14px;padding:14px 16px 14px 54px;position:relative}li::before{content:attr(data-n);position:absolute;left:14px;top:13px;width:28px;height:28px;border-radius:50%;background:#f3ede3;color:#0e5a73;font-weight:800;display:grid;place-items:center;font-size:15px}
 button,.bt{display:block;width:100%;min-height:52px;margin-top:10px;border:0;border-radius:12px;background:#ff8a3d;color:#041c2a;font:800 17px/52px Montserrat,system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}.bt{cursor:grab}
-.sw{display:flex;gap:18px;margin-top:26px}.sw a{color:#f3ede3}[hidden]{display:none}:focus-visible{outline:3px solid #fff;outline-offset:2px}textarea{width:100%;height:70px;margin-top:10px;font-size:16px}</style></head><body><main>
+.sw{display:flex;flex-wrap:wrap;gap:18px;margin-top:26px}.sw a{color:#f3ede3}[hidden]{display:none}:focus-visible{outline:3px solid #fff;outline-offset:2px}textarea{width:100%;height:70px;margin-top:10px;font-size:16px}</style></head><body><main>
 <h1>Enviar para o app</h1><p>Você abre a cifra no site, toca no botão, e a música já chega separada para conferir e salvar.</p>
 <section id="cel"><h2>Instalar no iPhone, uma vez só</h2><p style="margin-bottom:12px">Já tem o botão? Faça só os passos 1, 3 e 4 para trocar o código.</p><ol>
-<li data-n="1">Copie o código do botão.<button type="button" id="cp">Copiar o código</button><textarea id="tx" readonly hidden aria-label="Código do botão"></textarea></li>
+<li data-n="1">Copie o código do botão.<button type="button" id="cp">Copiar o código</button></li>
 <li data-n="2">No Safari, toque em Compartilhar e em <b>Adicionar aos Favoritos</b>. Salve.</li>
 <li data-n="3">Abra os favoritos do Safari, segure o dedo em <b>Enviar para o app</b> e toque em <b>Editar</b>.</li>
 <li data-n="4">Apague o endereço, cole o código no lugar e salve.</li></ol>
 <h2>Usar</h2><ol><li data-n="1">Abra a cifra no Safari, não no aplicativo do site.</li><li data-n="2">Toque na barra de endereço e em <b>Enviar para o app</b>.</li><li data-n="3">Confira e salve. Na primeira vez, entre com a senha de editor.</li></ol></section>
+<section id="and" hidden><h2>Instalar no Android, uma vez só</h2><p style="margin-bottom:12px">Use o Chrome.</p><ol>
+<li data-n="1">Copie o código do botão.<button type="button" id="ca">Copiar o código</button></li>
+<li data-n="2">Toque nos três pontos do Chrome e na <b>estrela</b>, para salvar esta página nos favoritos.</li>
+<li data-n="3">Toque nos três pontos, em <b>Favoritos</b>, nos três pontinhos ao lado de <b>Enviar para o app</b> e em <b>Editar</b>.</li>
+<li data-n="4">Apague o URL, cole o código no lugar e volte.</li></ol>
+<h2>Usar</h2><ol><li data-n="1">Abra a cifra no Chrome, não no aplicativo do site.</li><li data-n="2">Toque na barra de endereço, escreva <b>enviar</b> e toque em <b>Enviar para o app</b>, com a estrela ao lado.</li><li data-n="3">Confira e salve. Na primeira vez, entre com a senha de editor.</li></ol></section>
 <section id="pc" hidden><h2>Instalar no computador, uma vez só</h2><ol>
 <li data-n="1">Aperte <b>Ctrl + Shift + B</b> para mostrar a barra de favoritos.</li>
 <li data-n="2">Arraste este botão para a barra.<a class="bt" id="bm">Enviar para o app</a></li></ol>
 <h2>Usar</h2><ol><li data-n="1">Abra a cifra e clique em <b>Enviar para o app</b> na barra de favoritos.</li><li data-n="2">Confira e salve. Na primeira vez, entre com a senha de editor.</li></ol></section>
+<textarea id="tx" readonly hidden aria-label="Texto para copiar"></textarea>
 <section id="err" hidden><h2>A música veio errada?</h2><p>Copie o que chegou e cole na conversa com o Claude.</p><button type="button" id="ce">Copiar o que chegou</button></section>
-<p class="sw"><a href="#" id="sw"></a><a href="./">Abrir o app</a></p></main>
+<p class="sw"><a href="#" data-k="cel">iPhone</a><a href="#" data-k="and">Android</a><a href="#" data-k="pc">Computador</a><a href="./">Abrir o app</a></p></main>
 <script src="botao.js"></script><script>
-const $=i=>document.getElementById(i),code=BOTAO(new URL('./',location.href).href.split('#')[0]);let pc=!/iPhone|iPad|Android/.test(navigator.userAgent)&&!(navigator.maxTouchPoints>1&&/Mac/.test(navigator.userAgent));
-const show=()=>{$('cel').hidden=pc;$('pc').hidden=!pc;$('sw').textContent=pc?'Ver no iPhone':'Ver no computador'};show();$('bm').href=code;$('bm').onclick=e=>{e.preventDefault();alert('Arraste o botão para a barra de favoritos.')};$('sw').onclick=e=>{e.preventDefault();pc=!pc;show()};
-const cp=async(b,t)=>{try{await navigator.clipboard.writeText(t);b.textContent='Copiado'}catch{$('tx').hidden=false;$('tx').value=t;$('tx').select()}};$('cp').onclick=()=>cp($('cp'),code);const last=localStorage.getItem('recebido');$('err').hidden=!last;$('ce').onclick=()=>cp($('ce'),last);
+const $=i=>document.getElementById(i),code=BOTAO(new URL('./',location.href).href.split('#')[0]);ua=navigator.userAgent;let k=/Android/.test(ua)?'and':/iPhone|iPad/.test(ua)||navigator.maxTouchPoints>1&&/Mac/.test(ua)?'cel':'pc';
+const show=()=>{for(const x of['cel','and','pc'])$(x).hidden=x!==k;document.querySelectorAll('[data-k]').forEach(a=>a.hidden=a.dataset.k===k)};show();document.querySelectorAll('[data-k]').forEach(a=>a.onclick=e=>{e.preventDefault();k=a.dataset.k;show();scrollTo(0,0)});$('bm').href=code;$('bm').onclick=e=>{e.preventDefault();alert('Arraste o botão para a barra de favoritos.')};
+const cp=async(b,t)=>{try{await navigator.clipboard.writeText(t);b.textContent='Copiado'}catch{$('tx').hidden=false;$('tx').value=t;$('tx').select()}};$('cp').onclick=()=>cp($('cp'),code);$('ca').onclick=()=>cp($('ca'),code);const last=localStorage.getItem('recebido');$('err').hidden=!last;$('ce').onclick=()=>cp($('ce'),last);
 </script></body></html>
