@@ -111,11 +111,14 @@ const Sound = (() => {
   const chord = (n, min) => {
     const RT = 22050, N = RT * 2.4 | 0, f = new Float32Array(N), base = n > 7 ? 48 + n - 12 : 48 + n;
     [0, 7, 12, 12 + (min ? 3 : 4), 19].forEach((x, k) => { const w = 2 * Math.PI * 440 * 2 ** ((base + x - 69) / 12) / RT, s = k * .035 * RT | 0; for (let i = s; i < N; i++) { const t = (i - s) / RT, e = Math.min(1, t * 120) * Math.exp(-1.7 * t); f[i] += e * (Math.sin(w * (i - s)) + .45 * Math.sin(2 * w * (i - s)) + .2 * Math.sin(3 * w * (i - s))) * .13; } });
+    return toca(f, RT).play();
+  };
+  const toca = (f, RT, fim) => { const N = f.length;
     const v = new DataView(new ArrayBuffer(44 + N * 2)), str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
     str(0, 'RIFF'); v.setUint32(4, 36 + N * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, RT, true); v.setUint32(28, RT * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, N * 2, true);
     for (let i = 0; i < N; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f[i] * Math.min(1, (N - i) / 2000))) * 32767, true);
-    hush(); au = new Audio(URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }))); au.onended = hush; return au.play();
+    hush(); au = new Audio(URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }))); au.onended = () => { hush(); fim?.(); }; return au;
   };
   const hush = () => { if (!au) return; au.pause(); URL.revokeObjectURL(au.src); au = null; };
-  return { key, keyOf, decide, juiz, ouve, chord, hush, photo, encode, save, url, drop, MAX };
+  return { key, keyOf, decide, juiz, ouve, chord, toca, hush, photo, encode, save, url, drop, MAX };
 })();
