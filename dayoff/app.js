@@ -287,15 +287,16 @@ const chordLine = (s, l, base) => {
   const lane = (es, gap) => gap ? es.map((e, k) => `${!k && e.o ? `<i style="width:${e.o}ch"></i>` : ''}<span style="${es[k + 1]?.o > e.o ? `${x.trim() ? '' : 'min-'}width:${es[k + 1].o - e.o}ch` : ''}">${chip(e)}</span>`).join('') : es.map(chip).join('');
   const cell = (es, gap) => { const c = es.filter(e => e.c), t = es.filter(e => !e.c); return `<span class="c${gap ? '' : ' free'}">${lane(c, gap)}</span>${t.length ? `<span class="n${ed && !gap ? ' solo' : ''}">${lane(t, gap)}</span>` : ''}`; };
   const here = p => p < L ? its.filter(e => e.p === p && !e.o) : [], sel1 = p => pn?.l === l.id && pn.p === p;
-  const hole = (p, es) => `<span class="s gap${G.has(p) ? ' wide0' : ''}" data-g="${p}"${G.has(p) ? ` style="width:${G.get(p)}ch"` : ''}>${cell(es, true)}${p === L ? ed ? `<button class="end${sel1(p) ? ' on' : ''}" data-a="at" data-l="${esc(l.id)}" data-p="${L}" aria-label="Adicionar depois da letra">+</button>` : x ? '<span></span>' : '' : '<span> </span>'}</span>`;
+  const hole = (p, es) => `<span class="s gap${G.has(p) ? ' wide0' : ''}" data-g="${p}"${ed && p === L && x.trim() && !es.length ? ' data-livre' : ''}${G.has(p) ? ` style="width:${G.get(p)}ch"` : ''}>${cell(es, true)}${p === L ? ed ? `<button class="end${sel1(p) ? ' on' : ''}" data-a="at" data-l="${esc(l.id)}" data-p="${L}" aria-label="Adicionar depois da letra">+</button>` : x ? '<span></span>' : '' : '<span> </span>'}</span>`;
   const cuts = new Set(its.filter(e => !e.o).map(e => e.p)); if (ed) M.syllables(x).forEach(p => cuts.add(p));
   const seg = (a, b) => { const t = esc(x.slice(a, b)); return `<span class="s">${cell(here(a))}${ed ? `<button class="${sel1(a) && !pn.o ? 'on' : ''}" data-a="at" data-l="${esc(l.id)}" data-p="${a}">${t}</button>` : `<span>${t}</span>`}</span>`; };
   const holes = [...new Set([...its.filter(e => e.o && e.p < L).map(e => e.p), ...G.keys()])]; let out = '';
-  for (const w of x.matchAll(/^\s+|\S+\s*/g)) { const a = w.index, b = a + w[0].length, at = [a, ...holes.filter(p => p > a && p < b).sort((i, j) => i - j)]; let q = '';
-    at.forEach((g, k) => { const z = at[k + 1] ?? b, gap = holes.includes(g) ? hole(g, its.filter(e => e.p === g && e.o)) : ''; if (k) q += gap; else out += gap;
+  let ult = ''; for (const w of x.matchAll(/^\s+|\S+\s*/g)) { out += ult; ult = ''; const a = w.index, b = a + w[0].length, at = [a, ...holes.filter(p => p > a && p < b).sort((i, j) => i - j)]; let q = '';
+    at.forEach((g, k) => { const z = at[k + 1] ?? b, gap = holes.includes(g) ? hole(g, its.filter(e => e.p === g && e.o)) : ''; if (k) q += gap; else ult += gap;
       const c = [g, ...[...cuts].filter(p => p > g && p < z).sort((i, j) => i - j), z]; q += `<span class="w" data-w="${g}">${c.slice(0, -1).map((p, i) => seg(p, c[i + 1])).join('')}</span>`; });
-    out += at.length > 1 ? `<span class="wg">${q}</span>` : q; }
-  const end = its.filter(e => e.p === L); if (ed || end.length) out += hole(L, end);
+    ult += at.length > 1 ? `<span class="wg">${q}</span>` : q; }
+  // acorde depois do fim da letra fica preso à última palavra: sem lugar na linha, os dois descem juntos e o acorde nunca volta para cima da letra
+  const end = its.filter(e => e.p === L), fim = ed || end.length ? hole(L, end) : ''; out += end.length && ult ? `<span class="wf">${ult}${fim}</span>` : ult + fim;
   return `<div class="cl${x.trim() ? '' : ' so'}${hit === l.id ? ' hit' : ''}" data-line="${esc(l.id)}">${out}${ed && l.ev.some(e => e.c) ? '<button class="grab" aria-label="Arrastar todas as cifras desta linha"><i></i></button>' : ''}${ed && !x.trim() ? `<button class="nln" data-a="linha" data-l="${esc(l.id)}">Nova linha</button>` : ''}</div>`;
 };
 // zoom da edição: zm muda o tamanho da letra, das cifras e a largura da folha juntos, para a linha quebrar no mesmo lugar da leitura; acima de 1, a folha anda para os lados
