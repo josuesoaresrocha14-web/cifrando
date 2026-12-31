@@ -192,7 +192,7 @@ const titleOf = i => songs.find(s => s.id === i.s)?.title || 'Música apagada do
 const home = () => top_() + '<main class="in">' + (state === 'load' || state === 'ok' && !cultsOk ? '<p>Abrindo os cultos…</p>' : state === 'off' ? OFF : (() => {
   const w = week(), now = w.fixed.find(c => !over(c));
   return `<div class="wk"><div class="cards">${w.fixed.map(c => `<button class="${c === now ? 'first' : over(c) ? 'done' : ''}" data-a="cult" data-v="c-${esc(c.id)}"><b>${esc(c.o)}</b><span>${at(c).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })}, ${hour(c)}</span></button>`).join('')}</div>
-<div class="small">${w.extra.map(c => `<button data-a="cult" data-v="c-${esc(c.id)}">${esc(c.o)}, ${day(c).slice(0, 5)}</button>`).join('')}${boss() ? '<button data-a="evt">+ Culto especial</button><button data-a="grade">Alterar grade</button>' : ''}</div></div>`; })()) + '</main><div class="base" aria-hidden="true"></div>';
+<div class="small">${w.extra.map(c => `<button data-a="cult" data-v="c-${esc(c.id)}">${esc(c.o)}, ${day(c).slice(0, 5)}</button>`).join('')}${boss() ? '<button data-a="evt">+ Culto especial</button><button data-a="grade">Alterar grade</button>' : ''}</div></div>`; })()) + '</main>' + PE;
 const cultView = c => { const w = swap && songs.find(s => s.id === swap);
   const head = `<div class="bar"><div class="in"><div class="row"><button class="back" data-a="home" aria-label="Voltar para os cultos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><span class="g"></span></div></div></div>`;
   if (state !== 'ok' || !cultsOk) return top_() + `<main class="in">${state === 'off' ? OFF : '<p>Abrindo o culto…</p>'}</main>`;
@@ -336,6 +336,8 @@ const apFile = async file => { const f = apF, s = cur(), o = apRead(); if (!o.g)
   try { const k = 'a-' + M.uid() + M.uid(), n = await Sound.save(db, e.blob, k); a = { id: k, n, em: iso(new Date()), ...(foto ? { m: 'image/jpeg', w: e.w, h: e.h } : { t: e.t, name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Áudio' }) };
     await putMat(s.id, d => { d.it.push({ id: 'i-' + M.uid(), ...o, a }); placeG(d, s, o.g); }); if (apF === f) { apF = null; shut(); } toast(e.cut ? 'Guardado, só os 2 primeiros minutos' : foto ? 'Foto guardada' : 'Áudio guardado');
   } catch (x) { if (a) Sound.drop(db, a).catch(() => {}); say(''); toast(x?.code === 'quota_exceeded' ? 'O espaço do app encheu. Apague algum áudio ou foto antes.' : NOPE); } };
+// pé da tela inicial, igual em todos os perfis: autoria e a entrada de "Descobrir o tom"
+const PE = '<footer class="base"><p class="dev"><small>Desenvolvedor</small><b>Josué Soares</b><span>@omu.sico</span></p><button class="voce" data-a="tom"><i><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"/></svg></i>Descubra o seu tom</button></footer>';
 // ---------- descobrir o tom ----------
 // Só informa, não salva nada (nem o áudio). O cálculo está em audio.js; aqui ficam a tela e os três graus. tm = {st: ''|'mic'|'le'|'ok', r, on, msg, v}
 // Ao vivo só no site: dentro do Claude o microfone não é liberado, e fica o arquivo gravado.
@@ -876,8 +878,8 @@ const act = {
   linedel: () => { if (busy) return toast('Espere o áudio terminar'); const { s, i, l } = find(pn.l); if (draft.sections.length < 2 && s.lines.length < 2) return toast('A música precisa ter pelo menos uma linha');
     mark(); s.lines.splice(i, 1); (draft.h ||= []).push(l.id); if (!s.lines.length) draft.sections.splice(draft.sections.indexOf(s), 1); pn = null; render(); toast('Linha excluída. Toque em Desfazer para voltar.'); },
   audel: () => { mark(); const { l } = find(pn.l), e = l.ev[pn.t], { a: _, ...r } = e.r; if (r.x) l.ev[pn.t] = { ...e, r }; else drop(pn.t); render(); },
-  // só no site: descobrir o tom, acesso atual e sair. A conta fica em nuvem.js
-  conta: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [['tom', '', 'Descobrir o tom', false], ['sair', '', 'Sair', false]], `<p>${boss() ? 'Editor' : 'Grupo'}</p>`); },
+  // só no site: acesso atual e sair. A conta fica em nuvem.js
+  conta: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [['sair', '', 'Sair', false]], `<p>${boss() ? 'Editor' : 'Grupo'}</p>`); },
   sair: () => { menu.off(); ask('Sair do app?', 'Para entrar de novo, será preciso digitar a senha.', 'sairok', 'Sair'); },
   sairok: async b => { b.disabled = true; try { await window.LOUVOR.sair(); } catch { b.disabled = false; toast('Não consegui sair. Tente de novo'); } },
   ins: b => { if (menu.b === b && !$('#mn').hidden) return menu.off(); menu(b, [['', 'Geral'], ...Object.entries(INST)].map(([k, n]) => ['insok', k, n, k === inst()])); },
