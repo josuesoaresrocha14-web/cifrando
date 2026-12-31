@@ -440,6 +440,10 @@ const inteira = (cl, box, ed) => { const its = [...cl.querySelectorAll('.gap .c>
   if (k >= 1) return; for (const x of w) x.s.style.minWidth = 0; cl.style.fontSize = Math.max(.7, Math.floor(k * 200) / 200) + 'em'; if (k >= .7) return;
   if (n * .85 < W * 1.75) cl.style.fontSize = '.85em'; // em duas linhas dá para ler maior
   cl.classList.add('qb'); let y = its[0].offsetTop; for (const s of its) if (s.offsetTop > y + 4) { y = s.offsetTop; s.classList.add('ct'); } };
+// cada linha que se vê na tela trabalha sozinha, mesmo quando a frase quebrou: ponto, copiar e arrastar pegam só os acordes dela. Só na edição; a letra salva não muda. Linha só de acordes é um compasso e fica inteira
+const filas = cl => { const out = []; for (const s of cl.querySelectorAll('.s')) { const r = s.getBoundingClientRect(), z = out.at(-1); if (z && (cl.matches('.so') || r.top < z.bottom - 4)) { z.top = Math.min(z.top, r.top); z.bottom = Math.max(z.bottom, r.bottom); z.s.push(s); } else out.push({ n: out.length, top: r.top, bottom: r.bottom, s: [s] }); } return out; };
+const filaAt = (cl, y) => { const d = f => y < f.top ? f.top - y : y > f.bottom ? y - f.bottom : 0; return filas(cl).reduce((a, f) => d(f) < d(a) ? f : a); };
+const cifrasDe = f => f.s.flatMap(s => [...s.querySelectorAll('.c .mv')]);
 const fit = () => { lado();
   for (const cl of document.querySelectorAll('.sheet .cl')) {
     const box = cl.getBoundingClientRect(), its = [...cl.querySelectorAll('.n>*')];
@@ -460,14 +464,16 @@ const fit = () => { lado();
     for (const r of cl.querySelectorAll('.rf')) { const b = r.firstElementChild, over = b.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 16 : 0); if (over > 0) b.style.marginLeft = -over + 'px'; }
     if (cl.closest('.bat')) for (const x of its) { const v = x.getBoundingClientRect().right - box.right + (cl.closest('.ed') ? 16 : 0); if (v > 0) x.style.marginLeft = -v + 'px'; }
     if (its.length > 1) { const put = []; its.map(el => { const c = el.matches('.mv') ? el : el.querySelector('.riff,.rf>span,.mv,em') || el, r = c.getBoundingClientRect(); return { el, row: el.closest('.s').offsetTop, a: r.left, b: r.right, h: r.height + 3 }; }).sort((x, y) => x.row - y.row || x.a - y.a).forEach(x => { let up = 0; for (const y of put) if (y.row === x.row && y.b > x.a - 2 && y.a < x.b + 2) up = Math.max(up, y.up + y.h); x.up = up; put.push(x); }); put.forEach(x => { if (x.up) x.el.style.marginBottom = x.up + 'px'; }); }
-    const g = cl.querySelector('.grab'); if (!g) continue;
+    cl.querySelectorAll('.grab.gfila').forEach(g => g.remove()); const g0 = cl.querySelector('.grab'); if (!g0) continue; let g = null;
+    for (const f of filas(cl)) { const all = cifrasDe(f); if (!all.length) continue; if (g) { g = g.cloneNode(true); g.classList.add('gfila'); g0.after(g); } else g = g0; g.dataset.f = f.n;
     // o ponto fica perto da cifra da ponta, no lado com mais espaço livre
-    const all = [...cl.querySelectorAll('.c .mv')], row = all[0].closest('.s').offsetTop, cs = all.filter(b => b.closest('.s').offsetTop === row).map(b => b.getBoundingClientRect()), lo = Math.min(...cs.map(r => r.left)) - box.left, hi = Math.max(...cs.map(r => r.right)) - box.left, W = box.width, left = lo > W - hi;
+    const row = all[0].closest('.s').offsetTop, cs = all.filter(b => b.closest('.s').offsetTop === row).map(b => b.getBoundingClientRect()), lo = Math.min(...cs.map(r => r.left)) - box.left, hi = Math.max(...cs.map(r => r.right)) - box.left, W = box.width, left = lo > W - hi;
     g.classList.toggle('gl', left);
     // linha cheia dos dois lados: o ponto vai para o maior vazio entre duas cifras
     const o = [...cs].sort((a, b) => a.left - b.left), hole = o.slice(1).map((r, i) => ({ x: o[i].right - box.left, w: r.left - o[i].right })).sort((a, b) => b.w - a.w)[0], low = cs.reduce((a, r) => r.top > a.top ? r : a);
     g.style.left = (Math.max(lo, W - hi) < 42 && hole?.w > 44 ? hole.x + hole.w / 2 - 18 : left ? Math.max(0, lo - 46) : Math.min(W - 36, hi + 10)) + 'px'; g.style.top = low.top + low.height / 2 - box.top - g.offsetHeight / 2 + 'px';
     if (so && Math.max(lo, W - hi) < 42 && !(hole?.w > 44)) g.style.top = low.bottom - box.top - 6 + 'px'; // linha cheia só de acordes: o ponto desce, sem encobrir
+    }
   }
 };
 
@@ -1037,7 +1043,7 @@ const mvStart = () => { const m = mv, { b } = m, r = b.getBoundingClientRect(), 
   m.w.classList.remove('hold'); m.on = true; m.top = scrollY; navigator.vibrate?.(12); document.body.classList.add('moving');
   if (m.how === 'word') { m.w.classList.add('lift'); const q = m.w.previousElementSibling || m.w.parentElement.matches('.wg') && m.w.parentElement.previousElementSibling; m.gap = q && q.matches(`.gap[data-g="${m.w.dataset.w}"]`) ? q : null; m.n = m.n0 = m.gap ? Math.round(m.gap.getBoundingClientRect().width / m.ch) : 0; }
   else { m.g = document.createElement('div'); m.g.className = 'ghosts'; const top = cl.getBoundingClientRect().top;
-    m.its = (m.how === 'row' ? [...cl.querySelectorAll('.c .mv')] : [b]).map(el => { const q = el.getBoundingClientRect(), g = el.cloneNode(true); g.className = 'ghost'; const fs = Math.max(14, parseFloat(getComputedStyle(el.querySelector('b,em') || el).fontSize)); g.style.cssText = `left:${q.left - 9}px;top:${m.how === 'row' ? q.top - 5 : q.top - 50}px;font-size:${fs}px`; m.g.append(g); if (!cop) el.classList.add('from'); return { i: +el.dataset.e, left: q.left, right: q.right, y: q.top + q.height / 2 - top }; });
+    m.f = m.how === 'row' ? +b.dataset.f : -1; m.its = (m.how === 'row' ? cifrasDe(filas(cl)[m.f]) : [b]).map(el => { const q = el.getBoundingClientRect(), g = el.cloneNode(true); g.className = 'ghost'; const fs = Math.max(14, parseFloat(getComputedStyle(el.querySelector('b,em') || el).fontSize)); g.style.cssText = `left:${q.left - 9}px;top:${m.how === 'row' ? q.top - 5 : q.top - 50}px;font-size:${fs}px`; m.g.append(g); if (!cop) el.classList.add('from'); return { i: +el.dataset.e, left: q.left, right: q.right, y: q.top + q.height / 2 - top }; });
     document.body.append(m.g); m.bars = m.its.map(() => { const d = document.createElement('div'); d.className = 'drop'; document.body.append(d); return d; }); }
   mvTo(); const loop = () => { if (mv !== m) return; const t = $('.bar').getBoundingClientRect().bottom + 45, z = $('.dock').getBoundingClientRect().top - 45, v = m.how === 'word' ? 0 : m.y < t && m.y < m.y0 + 4 ? -6 : m.y > z && m.y > m.y0 - 4 ? 6 : 0; const zb = $('.zi'), hx = !zb || !m.far || m.how === 'word' || m.op ? 0 : m.x < 36 ? -6 : m.x > innerWidth - 36 ? 6 : 0; if (hx) zb.scrollLeft += hx; if (v && m.far) scrollBy(0, v); if (v && m.far || hx) mvTo(); requestAnimationFrame(loop); }; loop(); };
 // abaixar a cifra até a letra e parar entre duas letras abre a palavra ali; a abertura acompanha o dedo
@@ -1065,19 +1071,20 @@ const opening = m => { const { x, y, op } = m;
   if (c?.p !== m.cand?.p || c?.b !== m.cand?.b || c && Math.hypot(x - m.cx, y - m.cy) > 8) { clearTimeout(m.dw); m.cand = c; m.cx = x; m.cy = y; m.lk = ''; if (c) m.dw = setTimeout(() => { if (mv !== m || m.cand?.p !== c.p || !c.b.isConnected) return; const el = document.createElement('i'), q = document.createRange(); el.className = 'opn'; q.setStart(c.b.firstChild, c.i); q.insertNode(el); m.op = { el, X: c.X, p: c.p, lid: c.b.dataset.l, x: m.x, n: 2, top: c.r.top, bot: c.r.bottom, sy: scrollY }; m.cand = null; navigator.vibrate?.(8); mvTo(); }, OPEN); }
   m.cut = !!c; if (c) lupa(m, c.X, c.p, true);
   return false; };
+const yDe = (m, x, cl, f) => { if (!cl.matches('.so')) return (f.top + f.bottom) / 2; const r = cl.getBoundingClientRect(); return r.top + Math.min(x.y, r.height - 6); };
 const mvTo = () => { const m = mv, dx = m.x - m.x0, dy = m.y - m.y0; if (Math.hypot(dx, dy) > 6) m.far = true;
   if (m.how === 'word') { m.n = Math.max(0, Math.min(40, Math.round(m.n0 + dx / m.ch))); if (m.gap) { m.gap.classList.add('wide0'); m.gap.style.width = m.n + 'ch'; } else m.w.style.marginLeft = m.n + 'ch'; return; }
-  const cl = lineAt(m.y), over = m.how === 'row' && cl !== m.cl; m.dx = over && Math.abs(dx) < 26 ? 0 : dx;
+  const cl = lineAt(m.y), fl = cl && filaAt(cl, m.y), over = m.how === 'row' && (cl !== m.cl || fl.n !== m.f); m.dx = over && Math.abs(dx) < 26 ? 0 : dx;
   if (m.how === 'row') { const r = m.cl.getBoundingClientRect(), lo = Math.min(0, r.left + 16 - Math.min(...m.its.map(x => x.left))), hi = Math.max(0, r.right - 16 - Math.max(...m.its.map(x => x.right))); m.dx = Math.max(lo, Math.min(hi, m.dx)); }
   if (m.how === 'item') m.g.style.transform = `translate(${dx}px,${dy}px)`;
   if (m.how === 'item' && m.b.closest('.c') && opening(m)) { m.bars[0].style.display = 'none'; return; }
   const nv = (m.how === 'item' || cop) && cl?.matches('.so') && !cl.nextElementSibling && m.y > cl.getBoundingClientRect().bottom + 4 && m.y < cl.getBoundingClientRect().bottom + 90; document.querySelectorAll('.cl.desce').forEach(c => (!nv || c !== cl) && c.classList.remove('desce'));
   if (nv) { cl.classList.add('desce'); document.querySelectorAll('.cl.over').forEach(c => c.classList.remove('over')); m.bars.forEach(d => d.style.display = 'none'); lupa(m); m.to = { cl, nova: true }; m.g.style.transform = `translate(${m.dx}px,${dy}px)`; return; }
-  m.to = m.how === 'row' ? { cl } : target(m.its[0].left + dx, m.y, cl);
+  m.to = m.how === 'row' ? { cl, f: fl.n } : target(m.its[0].left + dx, m.y, cl);
   m.g.style.transform = `translate(${m.dx}px,${dy}px)`;
-  document.querySelectorAll('.cl.over').forEach(c => c !== m.to?.cl && c.classList.remove('over')); if (!m.to) { lupa(m); return; } m.to.cl.classList.add('over');
+  document.querySelectorAll('.cl.over').forEach(c => c !== m.to?.cl && c.classList.remove('over')); if (!m.to) { lupa(m); return; } m.to.cl.classList.add('over'); { const r = cl.getBoundingClientRect(), q = filas(cl), u = q.length > 1; cl.classList.toggle('fila', u); if (u) { cl.style.setProperty('--ft', fl.top - r.top + 'px'); cl.style.setProperty('--fh', fl.bottom - fl.top + 'px'); } }
   if (m.how === 'item') { guide(m, 0, m.to); if (!m.cut) lupaAt(m, m.to); }
-  else { const r = cl.getBoundingClientRect(); m.its.forEach((x, i) => guide(m, i, m.far && target(x.left + m.dx, r.top + Math.min(x.y, r.height - 6), cl))); } };
+  else m.its.forEach((x, i) => guide(m, i, m.far && target(x.left + m.dx, yDe(m, x, cl, fl), cl))); };
 // linha fina da cifra que está no dedo até o ponto da letra onde ela vai ficar
 const guide = (m, i, t) => { const d = m.bars[i]; if (!t) { d.style.display = 'none'; return; } const y = Math.min(m.g.children[i].getBoundingClientRect().bottom, t.bottom - 12); d.style.cssText = `left:${t.left}px;top:${y}px;height:${t.bottom - y}px`; };
 // a lupa mostra a palavra com a letra exata marcada; no vazio, a palavra de antes e a distância
@@ -1096,10 +1103,10 @@ const dropIt = m => {
   const t = m.to, z = t && find(t.cl.dataset.line); if (!z) return false;
   if (t.nova) { const evs = m.its.map(x => a.l.ev[x.i]), x0 = t.cl.getBoundingClientRect().left + 16, o0 = Math.max(0, Math.min(30, Math.round((m.its[0].left + m.dx - x0) / m.ch))), l0 = lugar(evs[0]); mark(); const id = criaL(z.l.id); if (!cop) a.l.ev = a.l.ev.filter(e => !evs.includes(e)); find(id).l.ev = evs.map(e => { const { p, o, ...v } = clone(e); return { ...v, ...at0(0, Math.max(0, Math.min(40, o0 + lugar(e) - l0))) }; }); hit = id; return true; }
   if (m.how === 'row') {
-    if (z.l === a.l && !cop && Math.abs(m.dx) < 4) return false;
-    if (z.l === a.l && cop) { toast('Solte em outra linha, ou no vazio abaixo da última'); return false; }
-    const r = t.cl.getBoundingClientRect(), seen = new Map(), to = m.its.map(x => { const q = target(x.left + m.dx, r.top + Math.min(x.y, r.height - 6), t.cl), e = a.l.ev[x.i], at = q.p >= z.l.x.length || q.o; let o = q.o; if (at) { o = Math.max(o, seen.get(q.p) ?? 0); seen.set(q.p, o + wide(e)); } const { p: _, o: __, ...v } = clone(e); return { ...v, ...at0(q.p, o) }; });
-    mark(); if (z.l !== a.l && !cop) a.l.ev = a.l.ev.filter(e => !e.c); z.l.ev = [...z.l.ev.filter(e => !e.c), ...to]; hit = z.l.id; return true;
+    const f = filas(t.cl)[t.f], mesma = z.l === a.l && t.f === m.f; if (mesma && !cop && Math.abs(m.dx) < 4) return false;
+    if (mesma && cop) { toast('Solte em outra linha, ou no vazio abaixo da última'); return false; }
+    const seen = new Map(), src = m.its.map(x => a.l.ev[x.i]), dst = cifrasDe(f).map(b => z.l.ev[+b.dataset.e]), to = m.its.map(x => { const q = target(x.left + m.dx, yDe(m, x, t.cl, f), t.cl), e = a.l.ev[x.i], at = q.p >= z.l.x.length || q.o; let o = q.o; if (at) { o = Math.max(o, seen.get(q.p) ?? 0); seen.set(q.p, o + wide(e)); } const { p: _, o: __, ...v } = clone(e); return { ...v, ...at0(q.p, o) }; });
+    mark(); if (!cop) a.l.ev = a.l.ev.filter(e => !src.includes(e)); z.l.ev = [...z.l.ev.filter(e => !dst.includes(e)), ...to]; hit = z.l.id; return true;
   }
   const i = m.its[0].i; mark(); if (t.p >= z.l.x.length) freeze(z.l, t.cl); if (a.l !== z.l && !cop) freeze(a.l, m.cl);
   const { p, o, ...v } = clone(a.l.ev[i]), w = { ...v, ...at0(t.p, t.o) }; if (w.r?.k === 'notas') w.r.key = baseOf(draft, z.s);
